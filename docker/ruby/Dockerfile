@@ -1,4 +1,4 @@
-FROM golang:1.27.4-bookworm AS agentbuild
+FROM golang:1.27.5-bookworm AS agentbuild
 ENV GOTOOLCHAIN=local
 WORKDIR /go/src/github.com/nudgebee/application-profiler
 COPY . /go/src/github.com/nudgebee/application-profiler
