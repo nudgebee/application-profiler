@@ -6,7 +6,7 @@ RUN go get -d -v ./...
 WORKDIR /go/src/github.com/nudgebee/application-profiler/cmd/agent
 RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -o /go/bin/agent
 
-FROM alpine:3.24.4 AS flamegraph
+FROM alpine:3.25.1 AS flamegraph
 RUN apk add --no-cache git \
     && git clone --depth 1 https://github.com/brendangregg/FlameGraph
 
