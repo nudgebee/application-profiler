@@ -115,7 +115,9 @@ func (m *perfManager) invoke(job *job.ProfilingJob, pid string) (error, time.Dur
 func (m *perfManager) runPerfRecord(job *job.ProfilingJob, pid string) error {
 	interval := strconv.Itoa(int(job.Interval.Seconds()))
 	var stderr bytes.Buffer
-	cmd := m.commander.Command(perfLocation, "record", "-p", pid, "-o", fmt.Sprintf(perfRecordOutputFileName, pid, job.Iteration), "-g", "--", "sleep", interval)
+	// The build-id cache is of no use in a pod that is deleted after one run, and
+	// the RHEL perf can hang while filling it.
+	cmd := m.commander.Command(perfLocation, "record", "--no-buildid-cache", "-p", pid, "-o", fmt.Sprintf(perfRecordOutputFileName, pid, job.Iteration), "-g", "--", "sleep", interval)
 	cmd.Stderr = &stderr
 
 	err := cmd.Run()

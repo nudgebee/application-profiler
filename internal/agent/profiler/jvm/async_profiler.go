@@ -123,8 +123,7 @@ func (j *AsyncProfiler) SetUp(job *job.ProfilingJob) error {
 // musl-based (alpine and friends), by looking for the musl dynamic loader.
 func targetUsesMusl(targetFs string) bool {
 	// An empty root would make the patterns below relative to our own
-	// working directory — and this image is alpine, so every target would
-	// look musl-based. Treat "unknown" as the shipped default (glibc).
+	// working directory rather than the target. Treat "unknown" as the shipped default (glibc).
 	if targetFs == "" {
 		return false
 	}
@@ -144,8 +143,11 @@ func (j *asyncProfilerManager) linkTmpDirToTargetTmpDir(targetTmpDir string) err
 	return os.Symlink(targetTmpDir, common.TmpDir())
 }
 
+// copyProfilerToTmpDir replaces the files instead of writing over them. A JVM
+// profiled before still has libasyncProfiler.so mapped, and writing another build
+// into that file crashes it.
 func (j *asyncProfilerManager) copyProfilerToTmpDir() error {
-	cmd := j.commander.Command("cp", "-r", "/app/async-profiler", common.TmpDir())
+	cmd := j.commander.Command("cp", "-r", "--remove-destination", "/app/async-profiler", common.TmpDir())
 	return cmd.Run()
 }
 
@@ -160,7 +162,7 @@ func (j *asyncProfilerManager) selectProfilerLibrary(targetFs string) error {
 		return nil
 	}
 	log.DebugLogLn("The target is musl-based; using the musl build of libasyncProfiler.so")
-	cmd := j.commander.Command("cp", "-f", profilerLibMusl, profilerLib)
+	cmd := j.commander.Command("cp", "--remove-destination", profilerLibMusl, profilerLib)
 	return cmd.Run()
 }
 

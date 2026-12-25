@@ -28,13 +28,22 @@ const (
 	// defaultPprofPort is scraped when the target's listening port cannot be
 	// detected.
 	defaultPprofPort = "8080"
-	// goPprofProbeTimeoutSeconds bounds each port probe (busybox wget -T).
+	// goPprofProbeTimeoutSeconds bounds each port probe (curl -m).
 	goPprofProbeTimeoutSeconds = "5"
 )
 
-// wgetHTTPStatus finds the status code in busybox wget's report of an HTTP
-// error, e.g. "wget: server returned error: HTTP/1.1 401 Unauthorized".
-var wgetHTTPStatus = regexp.MustCompile(`HTTP/\d(?:\.\d)? (\d{3})`)
+// curlFailure splits curl's one-line failure report into its exit code and text,
+// e.g. "curl: (22) The requested URL returned error: 401 Unauthorized".
+var curlFailure = regexp.MustCompile(`curl: \((\d+)\) (.*)`)
+
+// curlHTTPStatus finds the status code in curl's report of an HTTP error.
+var curlHTTPStatus = regexp.MustCompile(`returned error: (\d{3})`)
+
+// curlCommand runs curl in the PID's network namespace. The proxy settings are
+// ignored because the URL is always the target's own loopback.
+func curlCommand(commander executil.Commander, pid string, args ...string) *exec.Cmd {
+	return commander.Command("nsenter", append([]string{"-t", pid, "-n", "curl", "-fsS", "--noproxy", "*"}, args...)...)
+}
 
 // GoPprofProfiler uses Go's pprof HTTP server to collect profiles.
 type GoPprofProfiler struct {
@@ -117,9 +126,7 @@ func (p *goPprofManager) scrape(pid string, port string, targetURL string, fileN
 	// cmd := exec.Command(
 	// 	"curl", targetURL, "-o", fileName,
 	// )
-	cmd := p.commander.Command(
-		"nsenter", "-t", pid, "-n", "wget", "-qO", fileName, targetURL,
-	)
+	cmd := curlCommand(p.commander, pid, "-o", fileName, targetURL)
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
 	err := cmd.Run()
@@ -131,28 +138,34 @@ func (p *goPprofManager) scrape(pid string, port string, targetURL string, fileN
 }
 
 // pprofScrapeError turns a failed scrape into a reason the user can act on.
-// wget exits 1 for every failure, so the cause can only be read from its
-// stderr. The images ship busybox wget, which prints the failure even with
-// -q:
+// With -sS, curl prints one line for each failure:
 //
-//	wget: server returned error: HTTP/1.1 401 Unauthorized
-//	wget: can't connect to remote host (127.0.0.1): Connection refused
+//	curl: (22) The requested URL returned error: 401 Unauthorized
+//	curl: (7) Failed to connect to 127.0.0.1 port 6060: Connection refused
 //
-// Anything else is passed through as wget reported it.
+// Anything else is passed through as curl reported it.
 func pprofScrapeError(port string, targetURL string, stderr string, err error) error {
 	msg := strings.TrimSpace(stderr)
-	if m := wgetHTTPStatus.FindStringSubmatch(msg); m != nil {
+	if m := curlFailure.FindStringSubmatch(msg); m != nil {
 		switch m[1] {
-		case "401", "403":
-			return errors.Errorf("the pprof endpoint on :%s requires authentication", port)
-		case "404":
-			return errors.Errorf("no /debug/pprof handler on :%s (is net/http/pprof registered?)", port)
+		case "22":
+			if status := curlHTTPStatus.FindStringSubmatch(m[2]); status != nil {
+				switch status[1] {
+				case "401", "403":
+					return errors.Errorf("the pprof endpoint on :%s requires authentication", port)
+				case "404":
+					return errors.Errorf("no /debug/pprof handler on :%s (is net/http/pprof registered?)", port)
+				}
+			}
+		case "7":
+			return errors.Errorf("nothing listening on :%s", port)
+		case "1", "52", "56":
+			// Something answered, but not HTTP/1.1: often a gRPC port. The
+			// runner recognises this case by "error getting response".
+			msg = "error getting response: " + m[2]
 		}
 	}
-	if strings.Contains(msg, "Connection refused") {
-		return errors.Errorf("nothing listening on :%s", port)
-	}
-	return errors.Wrapf(err, "failed to nsenter+wget %q error %s", targetURL, msg)
+	return errors.Wrapf(err, "failed to nsenter+curl %q error %s", targetURL, msg)
 }
 
 func (p *goPprofManager) convertPprofToRaw(pprofFilePath string) (string, error) {
@@ -209,9 +222,7 @@ func (m *goPprofManager) pprofPort(pid string, ports []string) (string, error) {
 		var stderr bytes.Buffer
 		// Bounded: the probe also reaches listeners that are not HTTP at all,
 		// and one that accepts and never answers must not stall the run.
-		cmd := m.commander.Command(
-			"nsenter", "-t", pid, "-n", "wget", "-T", goPprofProbeTimeoutSeconds, "-qO", "/dev/null", targetURL,
-		)
+		cmd := curlCommand(m.commander, pid, "-m", goPprofProbeTimeoutSeconds, "-o", "/dev/null", targetURL)
 		cmd.Stderr = &stderr
 		err := cmd.Run()
 		if err == nil {

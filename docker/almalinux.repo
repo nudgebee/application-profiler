@@ -1,0 +1,15 @@
+# perf and bcc are not in the public UBI repositories. AlmaLinux 9 rebuilds the RHEL 9
+# packages; only what UBI lacks is taken from it. Removed from the image after use.
+[almalinux-baseos]
+name=AlmaLinux 9 - BaseOS
+baseurl=https://repo.almalinux.org/almalinux/9/BaseOS/$basearch/os/
+includepkgs=libtraceevent,slang,numactl-libs
+gpgcheck=1
+gpgkey=https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-9
+
+[almalinux-appstream]
+name=AlmaLinux 9 - AppStream
+baseurl=https://repo.almalinux.org/almalinux/9/AppStream/$basearch/os/
+includepkgs=perf,bcc,python3-bcc,python3-netaddr,libbabeltrace
+gpgcheck=1
+gpgkey=https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-9
