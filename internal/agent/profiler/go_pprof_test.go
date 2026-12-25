@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Test_pprofScrapeError uses the stderr busybox wget (what the images ship)
-// actually prints with -q for each failure.
+// Test_pprofScrapeError uses the stderr curl (what the images ship) prints with
+// -sS for each failure.
 func Test_pprofScrapeError(t *testing.T) {
 	exitErr := errors.New("exit status 1")
 	const url = "http://127.0.0.1:6060/debug/pprof/profile?seconds=30"
@@ -27,29 +27,35 @@ func Test_pprofScrapeError(t *testing.T) {
 	}{
 		{
 			name:   "401 asks for credentials",
-			stderr: "wget: server returned error: HTTP/1.1 401 Unauthorized\n",
+			stderr: "curl: (22) The requested URL returned error: 401 Unauthorized\n",
 			want:   "the pprof endpoint on :6060 requires authentication",
 		},
 		{
 			name:   "403 is treated the same",
-			stderr: "wget: server returned error: HTTP/1.1 403 Forbidden\n",
+			stderr: "curl: (22) The requested URL returned error: 403 Forbidden\n",
 			want:   "the pprof endpoint on :6060 requires authentication",
 		},
 		{
 			name:   "404 means pprof is not registered on that port",
-			stderr: "wget: server returned error: HTTP/1.0 404 Not Found\n",
+			stderr: "curl: (22) The requested URL returned error: 404 Not Found\n",
 			want:   "no /debug/pprof handler on :6060 (is net/http/pprof registered?)",
 		},
 		{
 			name:   "connection refused means nothing listens there",
-			stderr: "wget: can't connect to remote host (127.0.0.1): Connection refused\n",
+			stderr: "curl: (7) Failed to connect to 127.0.0.1 port 6060: Connection refused\n",
 			want:   "nothing listening on :6060",
 		},
 		{
 			name:   "anything else is passed through",
-			stderr: "wget: server returned error: HTTP/1.1 500 Internal Server Error\n",
-			want: `failed to nsenter+wget "` + url + `" error wget: server returned error: ` +
-				`HTTP/1.1 500 Internal Server Error: exit status 1`,
+			stderr: "curl: (22) The requested URL returned error: 500 Internal Server Error\n",
+			want: `failed to nsenter+curl "` + url + `" error curl: (22) The requested URL returned error: ` +
+				`500 Internal Server Error: exit status 1`,
+		},
+		{
+			name:   "a port that does not speak HTTP/1.1",
+			stderr: "curl: (1) Received HTTP/0.9 when not allowed\n",
+			want: `failed to nsenter+curl "` + url + `" error error getting response: ` +
+				`Received HTTP/0.9 when not allowed: exit status 1`,
 		},
 	}
 	for _, tt := range tests {
@@ -65,8 +71,8 @@ func ssOutput(lines ...string) *exec.Cmd {
 	return exec.Command("printf", args...)
 }
 
-// wgetFailing fakes wget failing with the given stderr.
-func wgetFailing(stderr string) *exec.Cmd {
+// curlFailing fakes curl failing with the given stderr.
+func curlFailing(stderr string) *exec.Cmd {
 	return exec.Command("sh", "-c", "printf '%s\\n' \"$1\" >&2; exit 1", "sh", stderr)
 }
 
@@ -92,7 +98,7 @@ func Test_goPprofManager_fetchProfileFromPID(t *testing.T) {
 
 	t.Run("an endpoint behind auth says so", func(t *testing.T) {
 		m, publisher, j := setup(t, api.Pprof,
-			ssOutput(listeningOn6060), wgetFailing("wget: server returned error: HTTP/1.1 401 Unauthorized"))
+			ssOutput(listeningOn6060), curlFailing("curl: (22) The requested URL returned error: 401 Unauthorized"))
 
 		err := m.fetchProfileFromPID(j)
 
@@ -102,7 +108,7 @@ func Test_goPprofManager_fetchProfileFromPID(t *testing.T) {
 
 	t.Run("a heap profile without pprof registered says so", func(t *testing.T) {
 		m, publisher, j := setup(t, api.HeapDump,
-			ssOutput(listeningOn6060), wgetFailing("wget: server returned error: HTTP/1.1 404 Not Found"))
+			ssOutput(listeningOn6060), curlFailing("curl: (22) The requested URL returned error: 404 Not Found"))
 
 		err := m.fetchProfileFromPID(j)
 
@@ -113,7 +119,7 @@ func Test_goPprofManager_fetchProfileFromPID(t *testing.T) {
 
 	t.Run("an undetected port says the default was a guess", func(t *testing.T) {
 		m, publisher, j := setup(t, api.Pprof,
-			ssOutput(), wgetFailing("wget: can't connect to remote host (127.0.0.1): Connection refused"))
+			ssOutput(), curlFailing("curl: (7) Failed to connect to 127.0.0.1 port 6060: Connection refused"))
 
 		err := m.fetchProfileFromPID(j)
 
@@ -152,7 +158,7 @@ func Test_goPprofManager_fetchProfileFromPID(t *testing.T) {
 				`tcp   LISTEN 0      4096       *:8000            *:*    users:(("server",pid=42,fd=3))`,
 				`tcp   LISTEN 0      4096       *:9090            *:*    users:(("server",pid=42,fd=5))`,
 			),
-			wgetFailing("wget: server returned error: HTTP/1.1 401 Unauthorized"), // :8000
+			curlFailing("curl: (22) The requested URL returned error: 401 Unauthorized"), // :8000
 			exec.Command("true"), // :9090 serves pprof
 			exec.Command("true"), // heap scrape on :9090
 		)
@@ -167,8 +173,8 @@ func Test_goPprofManager_fetchProfileFromPID(t *testing.T) {
 				`tcp   LISTEN 0      4096       *:8000            *:*    users:(("server",pid=42,fd=3))`,
 				`tcp   LISTEN 0      4096       *:9090            *:*    users:(("server",pid=42,fd=5))`,
 			),
-			wgetFailing("wget: server returned error: HTTP/1.1 401 Unauthorized"),
-			wgetFailing("wget: server returned error: HTTP/1.1 404 Not Found"),
+			curlFailing("curl: (22) The requested URL returned error: 401 Unauthorized"),
+			curlFailing("curl: (22) The requested URL returned error: 404 Not Found"),
 		)
 
 		err := m.fetchProfileFromPID(j)
@@ -191,7 +197,7 @@ func TestGoPprofProfiler_Invoke(t *testing.T) {
 	commander := executil.NewFakeCommander()
 	commander.On("Command").
 		Return(ssOutput()).
-		Return(wgetFailing("wget: can't connect to remote host (127.0.0.1): Connection refused"))
+		Return(curlFailing("curl: (7) Failed to connect to 127.0.0.1 port 6060: Connection refused"))
 	publisher := publish.NewFakePublisher()
 	publisher.On("Do").Return(nil)
 	p := NewGoPprofProfiler(commander, publisher)

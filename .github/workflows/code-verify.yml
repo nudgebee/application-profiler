@@ -39,7 +39,7 @@ jobs:
       matrix:
         include:
           - image: application-profiler-jvm
-            dockerfile: docker/jvm/alpine/Dockerfile
+            dockerfile: docker/jvm/Dockerfile
           - image: application-profiler-bpf
             dockerfile: docker/bpf/Dockerfile
           - image: application-profiler-perf

@@ -29,7 +29,8 @@ var rubyCommand = func(commander executil.Commander, job *job.ProfilingJob, pid 
 
 	interval := strconv.Itoa(int(job.Interval.Seconds()))
 	args := []string{"record"}
-	args = append(args, "--pid", pid, "--file", fileName, "--duration", interval, "--format", string(output))
+	// --silent: without a terminal, rbspy panics while printing its running summary.
+	args = append(args, "--silent", "--pid", pid, "--file", fileName, "--duration", interval, "--format", string(output))
 	return commander.Command(rbSpyLocation, args...)
 
 }

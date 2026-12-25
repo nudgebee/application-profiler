@@ -3,8 +3,8 @@
 #
 # Usage: test/e2e/go-pprof.sh <profiler-bpf-image>
 #
-# The agent scrapes /debug/pprof with wget from inside the target's network
-# namespace, so what it can report depends on what the image's wget prints.
+# The agent scrapes /debug/pprof with curl from inside the target's network
+# namespace, so what it can report depends on what the image's curl prints.
 # Each target is a small Go server built here; the agent runs from the
 # profiler image with --pid=container:<target>, as in python-austin.sh:
 #   - pprof registered: a profile is published
