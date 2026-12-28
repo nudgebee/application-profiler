@@ -2,7 +2,6 @@ package jvm
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"io"
 	"os"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/agrison/go-commons-lang/stringUtils"
-	"github.com/alitto/pond"
 	"github.com/nudgebee/application-profiler/api"
 	"github.com/nudgebee/application-profiler/internal/agent/config"
 	"github.com/nudgebee/application-profiler/internal/agent/job"
@@ -131,8 +129,7 @@ func (j *AsyncProfiler) SetUp(job *job.ProfilingJob) error {
 // musl-based (alpine and friends), by looking for the musl dynamic loader.
 func targetUsesMusl(targetFs string) bool {
 	// An empty root would make the patterns below relative to our own
-	// working directory — and this image is alpine, so every target would
-	// look musl-based. Treat "unknown" as the shipped default (glibc).
+	// working directory rather than the target. Treat "unknown" as the shipped default (glibc).
 	if targetFs == "" {
 		return false
 	}
@@ -152,8 +149,11 @@ func (j *asyncProfilerManager) linkTmpDirToTargetTmpDir(targetTmpDir string) err
 	return os.Symlink(targetTmpDir, common.TmpDir())
 }
 
+// copyProfilerToTmpDir replaces the files instead of writing over them. A JVM
+// profiled before still has libasyncProfiler.so mapped, and writing another build
+// into that file crashes it.
 func (j *asyncProfilerManager) copyProfilerToTmpDir() error {
-	cmd := j.commander.Command("cp", "-r", "/app/async-profiler", common.TmpDir())
+	cmd := j.commander.Command("cp", "-r", "--remove-destination", "/app/async-profiler", common.TmpDir())
 	return cmd.Run()
 }
 
@@ -185,33 +185,16 @@ func (j *asyncProfilerManager) selectProfilerLibrary(targetFs string) error {
 		return nil
 	}
 	log.DebugLogLn("The target is musl-based; using the musl build of libasyncProfiler.so")
-	cmd := j.commander.Command("cp", "-f", profilerLibMusl, profilerLib)
+	cmd := j.commander.Command("cp", "--remove-destination", profilerLibMusl, profilerLib)
 	return cmd.Run()
 }
 
 func (j *AsyncProfiler) Invoke(job *job.ProfilingJob) (error, time.Duration) {
 	start := time.Now()
-
-	pool := pond.New(len(j.targetPIDs), 0, pond.MinWorkers(len(j.targetPIDs)))
-	defer pool.StopAndWait()
-
-	// create a task group associated to a context
-	group, _ := pool.GroupContext(context.Background())
-
-	// submit tasks to profile
-	for _, pid := range j.targetPIDs {
-		pid := pid
-		group.Submit(func() error {
-			err, _ := j.invoke(job, pid)
-			return err
-		})
-		// wait a bit between jobs for not overloading the system
-		time.Sleep(j.delay)
-	}
-
-	// wait for all tasks to finish
-	err := group.Wait()
-
+	err := common.ProfilePIDs(j.targetPIDs, j.delay, func(pid string) error {
+		err, _ := j.invoke(job, pid)
+		return err
+	})
 	return err, time.Since(start)
 }
 

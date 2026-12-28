@@ -6,8 +6,6 @@ REGISTRY ?= ghcr.io
 DOCKER_BASE_IMAGE ?= nudgebee/application-profiler
 DOCKER_JVM_IMAGE ?= $(DOCKER_BASE_IMAGE)-jvm:$(VERSION)
 DOCKERFILE_JVM ?= ./docker/jvm/Dockerfile
-DOCKER_JVM_ALPINE_IMAGE ?= $(DOCKER_BASE_IMAGE)-jvm-alpine:$(VERSION)
-DOCKERFILE_JVM_ALPINE ?= ./docker/jvm/alpine/Dockerfile
 DOCKER_BPF_IMAGE ?= $(DOCKER_BASE_IMAGE)-bpf:$(VERSION)
 DOCKERFILE_BPF ?= ./docker/bpf/Dockerfile
 DOCKER_PERF_IMAGE ?= $(DOCKER_BASE_IMAGE)-perf:$(VERSION)
@@ -25,7 +23,7 @@ M = $(shell printf "\033[34;1m▶\033[0m")
 
 ## all: Build the agent binary and push all docker images
 .PHONY: all
-all: build-agent push-docker-jvm push-docker-jvm-alpine push-docker-bpf push-docker-perf push-docker-python push-docker-ruby
+all: build-agent push-docker-jvm push-docker-bpf push-docker-perf push-docker-python push-docker-ruby
 
 ## build: Build the agent binary
 .PHONY: build
@@ -33,7 +31,7 @@ build: build-agent
 
 ## build-docker-agents: Build all the docker images
 .PHONY: build-docker-agents
-build-docker-agents: build-docker-bpf build-docker-jvm build-docker-jvm-alpine build-docker-perf build-docker-python build-docker-ruby
+build-docker-agents: build-docker-bpf build-docker-jvm build-docker-perf build-docker-python build-docker-ruby
 
 ## install-deps: install dependencies if needed
 .PHONY: install-deps
@@ -64,18 +62,6 @@ build-docker-jvm:
 push-docker-jvm: build-docker-jvm
 	$(info $(M) pushing JVM docker image...)
 	@docker push $(REGISTRY)/$(DOCKER_JVM_IMAGE)
-
-## build-docker-jvm-alpine: Build the JVM Alpine docker image
-.PHONY: build-docker-jvm-alpine
-build-docker-jvm-alpine:
-	$(info $(M) building JVM Alpine docker image...)
-	@docker buildx build ${DOCKER_BUILD_ADDITIONAL_ARGS} --progress plain --platform=${DOCKER_TARGET_PLATFORM} -t ${REGISTRY}/${DOCKER_JVM_ALPINE_IMAGE} --label git-commit=$(shell git rev-parse HEAD) -f $(DOCKERFILE_JVM_ALPINE) .
-
-## push-docker-jvm-alpine: Build and push the JVM Alpine docker image
-.PHONY: push-docker-jvm-alpine
-push-docker-jvm-alpine: build-docker-jvm-alpine
-	$(info $(M) pushing JVM Alpine docker image...)
-	@docker push $(REGISTRY)/$(DOCKER_JVM_ALPINE_IMAGE)
 
 ## build-docker-bpf: Build the BPF docker image
 .PHONY: build-docker-bpf
@@ -133,7 +119,7 @@ build-docker-dummy:
 
 ## push-docker-all: Build and push all production docker images
 .PHONY: push-docker-all
-push-docker-all: push-docker-jvm push-docker-jvm-alpine push-docker-bpf push-docker-perf push-docker-python push-docker-ruby
+push-docker-all: push-docker-jvm push-docker-bpf push-docker-perf push-docker-python push-docker-ruby
 
 ## test: Run unit tests
 .PHONY: test

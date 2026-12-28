@@ -10,10 +10,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -39,7 +39,7 @@ jobs:
       matrix:
         include:
           - image: application-profiler-jvm
-            dockerfile: docker/jvm/alpine/Dockerfile
+            dockerfile: docker/jvm/Dockerfile
           - image: application-profiler-bpf
             dockerfile: docker/bpf/Dockerfile
           - image: application-profiler-perf
@@ -49,7 +49,7 @@ jobs:
           - image: application-profiler-ruby
             dockerfile: docker/ruby/Dockerfile
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -61,3 +61,42 @@ jobs:
           file: ${{ matrix.dockerfile }}
           platforms: linux/amd64
           push: false
+
+  # Unit tests fake the austin command, so they can't catch austin failing to
+  # read a real interpreter — which every Python memory profile did for any
+  # target whose interpreter path the profiler image lacked. Profile real
+  # Python containers with the freshly built image instead.
+  python-austin-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the python profiler image
+        run: docker build -f docker/python/Dockerfile -t application-profiler-python:e2e .
+
+      - name: Profile real Python targets
+        run: test/e2e/python-austin.sh application-profiler-python:e2e
+
+      # A PID the profiler cannot attach to (a shell or helper process next
+      # to the workload) used to fail the whole run.
+      - name: Profile a Python target next to a non-Python process
+        run: test/e2e/python-austin-multi-pid.sh application-profiler-python:e2e
+
+      # py-spy reads the interpreter's structs from outside, so a new CPython
+      # patch release can break it without any change here.
+      - name: Take a CPU profile of real Python targets
+        run: test/e2e/python-pyspy.sh application-profiler-python:e2e
+
+  # The pprof profiler reads the cause of a failed scrape from wget's stderr,
+  # which unit tests can only fake. Scrape real Go servers with the image's
+  # own wget instead.
+  go-pprof-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the bpf profiler image
+        run: docker build -f docker/bpf/Dockerfile -t application-profiler-bpf:e2e .
+
+      - name: Profile real Go servers
+        run: test/e2e/go-pprof.sh application-profiler-bpf:e2e

@@ -37,14 +37,6 @@ updates:
       - docker
 
   - package-ecosystem: docker
-    directory: "/docker/jvm/alpine"
-    schedule:
-      interval: weekly
-    labels:
-      - dependencies
-      - docker
-
-  - package-ecosystem: docker
     directory: "/docker/perf"
     schedule:
       interval: weekly
