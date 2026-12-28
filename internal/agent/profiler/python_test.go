@@ -636,3 +636,43 @@ func Test_pythonManager_handleFlamegraph(t *testing.T) {
 		})
 	}
 }
+
+func Test_pythonCommand_doesNotStopTarget(t *testing.T) {
+	for _, output := range []api.OutputType{api.FlameGraph, api.Raw, api.SpeedScope} {
+		cmd := pythonCommand(executil.NewSilentCommander(), &job.ProfilingJob{OutputType: output, Interval: 15 * time.Second}, "42", "out")
+		assert.Contains(t, cmd.Args, "--nonblocking", output)
+	}
+}
+
+func Test_pythonManager_invoke_killsStuckPySpy(t *testing.T) {
+	previous := pySpyGracePeriod
+	pySpyGracePeriod = 100 * time.Millisecond
+	t.Cleanup(func() { pySpyGracePeriod = previous })
+
+	for _, output := range []api.OutputType{api.FlameGraph, api.ThreadDump} {
+		t.Run(string(output), func(t *testing.T) {
+			commander := executil.NewFakeCommander()
+			commander.On("Command").Return(exec.Command("sleep", "30"))
+			manager := &pythonManager{commander: commander, publisher: publish.NewFakePublisher()}
+
+			err, elapsed := manager.invoke(&job.ProfilingJob{Tool: api.Pyspy, OutputType: output, Interval: 100 * time.Millisecond}, "42")
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "did not finish within")
+			assert.Less(t, elapsed, 10*time.Second)
+		})
+	}
+}
+
+func Test_runWithin_keepsTheCommandsOwnError(t *testing.T) {
+	require.NoError(t, runWithin(exec.Command("true"), time.Minute))
+
+	var exitErr *exec.ExitError
+	assert.ErrorAs(t, runWithin(exec.Command("false"), time.Minute), &exitErr)
+}
+
+func Test_pySpySampleCount(t *testing.T) {
+	line := "py-spy> Wrote raw flamegraph data to '/tmp/out.txt'. Samples: 1480 Errors: 20"
+	assert.Equal(t, line, pySpySampleCount("py-spy> Sampling process 100 times a second for 15 seconds.\n\n"+line+"\npy-spy> You can use the flamegraph.pl script\n"))
+	assert.Empty(t, pySpySampleCount("py-spy> Sampling process 100 times a second\n"))
+}

@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/agrison/go-commons-lang/stringUtils"
@@ -26,6 +29,11 @@ const (
 	pySpyDelayBetweenJobs = 2 * time.Second
 )
 
+// pySpyGracePeriod is what py-spy gets on top of the profile window to read the
+// target's symbols and write its result. Past it py-spy is stuck and is killed.
+// Var so tests can shorten it.
+var pySpyGracePeriod = 30 * time.Second
+
 var pythonCommand = func(commander executil.Commander, job *job.ProfilingJob, pid string, fileName string) *exec.Cmd {
 	output := job.OutputType
 	if job.OutputType == api.FlameGraph {
@@ -37,7 +45,9 @@ var pythonCommand = func(commander executil.Commander, job *job.ProfilingJob, pi
 	case api.FlameGraph, api.SpeedScope, api.Raw:
 		interval := strconv.Itoa(int(job.Interval.Seconds()))
 		args := []string{"record"}
-		args = append(args, "-p", pid, "-o", fileName, "-d", interval, "-s", "-t", "-f", string(output))
+		// --nonblocking: by default py-spy stops every thread of the target while
+		// it takes a sample, and a sample that never ends leaves the target stopped.
+		args = append(args, "-p", pid, "-o", fileName, "-d", interval, "-s", "-t", "--nonblocking", "-f", string(output))
 		return commander.Command(pySpyLocation, args...)
 	// api.ThreadDump:
 	default:
@@ -110,10 +120,17 @@ func (p *pythonManager) invoke(job *job.ProfilingJob, pid string) (error, time.D
 	cmd := pythonCommand(p.commander, job, pid, fileName)
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	limit := pySpyGracePeriod
+	if job.OutputType != api.ThreadDump {
+		limit += job.Interval
+	}
+	err := runWithin(cmd, limit)
 	if err != nil {
 		log.ErrorLogLn(out.String())
 		return errors.Wrapf(err, "could not launch profiler: %s", stderr.String()), time.Since(start)
+	}
+	if job.OutputType != api.ThreadDump {
+		log.InfoLogLn(pySpySampleCount(out.String()))
 	}
 
 	// result file name is composed by the job info and the pid
@@ -130,6 +147,37 @@ func (p *pythonManager) invoke(job *job.ProfilingJob, pid string) (error, time.D
 	}
 
 	return p.publisher.Do(job.Compressor, resultFileName, job.OutputType), time.Since(start)
+}
+
+// pySpySampleCount returns the line where py-spy reports how many samples it took
+// and how many failed. A profile built from few good samples looks like any other.
+func pySpySampleCount(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		if strings.Contains(line, "Samples: ") && strings.Contains(line, "Errors: ") {
+			return strings.TrimSpace(line)
+		}
+	}
+	return ""
+}
+
+// runWithin runs cmd and kills it if it is still running after limit. The kernel
+// detaches a killed tracer, so a target py-spy had stopped carries on.
+func runWithin(cmd *exec.Cmd, limit time.Duration) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	var timedOut atomic.Bool
+	timer := time.AfterFunc(limit, func() {
+		timedOut.Store(true)
+		_ = cmd.Process.Kill()
+	})
+	defer timer.Stop()
+
+	err := cmd.Wait()
+	if err != nil && timedOut.Load() {
+		return errors.Errorf("%s did not finish within %s and was stopped", filepath.Base(cmd.Path), limit)
+	}
+	return err
 }
 
 func (p *pythonManager) handleFlamegraph(job *job.ProfilingJob, flameGrapher flamegraph.FrameGrapher,
