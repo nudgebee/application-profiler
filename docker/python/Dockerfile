@@ -10,9 +10,11 @@ RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -o /go/bin/agent
 # moved to archive, so `apt-get install git` here 404s — this stage no longer
 # builds at all on bullseye.
 FROM python:3.15-slim-bookworm AS pyspybuild
-# 0.4.2 is the first release that understands CPython 3.14. On 0.4.0 a 3.14
-# target fails with the misleading "No python processes found in process <pid>".
-RUN pip3 install py-spy==0.4.2  \
+# Not below 0.4.4: older releases hard-code CPython 3.14.0's struct offsets, and
+# 3.14.5 moved the module table. There they read a garbage pointer as a dict, and
+# looking up a thread name (-t) can walk zeroed memory without end while the
+# target is stopped. 0.4.4 reads the offsets the interpreter publishes.
+RUN pip3 install py-spy==0.4.4  \
     && apt-get update && apt-get install -y git \
     && git clone https://github.com/brendangregg/FlameGraph
 
