@@ -61,7 +61,6 @@ type AsyncProfilerManager interface {
 	linkTmpDirToTargetTmpDir(string) error
 	copyProfilerToTmpDir() error
 	selectProfilerLibrary(string) error
-	chownProfilerToTarget(string) error
 	invoke(*job.ProfilingJob, string) (error, time.Duration)
 	cleanUp(*job.ProfilingJob, string)
 }
@@ -116,13 +115,11 @@ func (j *AsyncProfiler) SetUp(job *job.ProfilingJob) error {
 		return err
 	}
 
-	if err := j.selectProfilerLibrary(targetFs); err != nil {
-		return err
-	}
-
-	// The JVM dlopens the library and writes the profile itself, as whatever
-	// user it runs as — root-owned staging is unreadable/unwritable for it.
-	return j.chownProfilerToTarget(j.targetPIDs[0])
+	// The staged files stay owned by root on purpose, also for a non-root
+	// target: we run profiler.sh and jattach from that directory as root, so
+	// the target must not be able to replace them. It only has to read the
+	// library, which is world-readable, and it writes its output to /tmp.
+	return j.selectProfilerLibrary(targetFs)
 }
 
 // targetUsesMusl reports whether the target container's root filesystem is
@@ -154,23 +151,6 @@ func (j *asyncProfilerManager) linkTmpDirToTargetTmpDir(targetTmpDir string) err
 // into that file crashes it.
 func (j *asyncProfilerManager) copyProfilerToTmpDir() error {
 	cmd := j.commander.Command("cp", "-r", "--remove-destination", "/app/async-profiler", common.TmpDir())
-	return cmd.Run()
-}
-
-// chownProfilerToTarget hands the staged directory to the user the target runs
-// as. We stage as root; the JVM then has to read libasyncProfiler.so and write
-// its own output file into that directory, and most hardened images do not run
-// as root.
-func (j *asyncProfilerManager) chownProfilerToTarget(pid string) error {
-	uid, gid, err := util.TargetCredentials(pid)
-	if err != nil {
-		return err
-	}
-	if uid == "0" && gid == "0" {
-		return nil
-	}
-	log.DebugLogLn(fmt.Sprintf("Handing the staged profiler to %s:%s", uid, gid))
-	cmd := j.commander.Command("chown", "-R", uid+":"+gid, asyncProfilerDir)
 	return cmd.Run()
 }
 

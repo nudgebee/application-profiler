@@ -3,7 +3,6 @@ package util
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -73,35 +72,6 @@ var commander = exec.NewCommander()
 // directory never becomes visible inside the container.
 func TargetRootFS(pid string) string {
 	return filepath.Join("/proc", pid, "root")
-}
-
-// TargetCredentials returns the uid and gid the target process runs as, from
-// /proc/<pid>/status. Files we stage for it to read — and the directory it
-// writes its own output into — have to belong to it: the debugger pod is root,
-// the target frequently is not.
-func TargetCredentials(pid string) (uid string, gid string, err error) {
-	status, err := os.ReadFile(filepath.Join("/proc", pid, "status")) //nolint:gosec // pid comes from the container runtime
-	if err != nil {
-		return "", "", err
-	}
-	for _, line := range strings.Split(string(status), "\n") {
-		// "Uid:\t<real>\t<effective>\t<saved>\t<fs>" — the real id is the one
-		// the process runs as, which is what file ownership has to match.
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		switch fields[0] {
-		case "Uid:":
-			uid = fields[1]
-		case "Gid:":
-			gid = fields[1]
-		}
-	}
-	if uid == "" || gid == "" {
-		return "", "", errors.Errorf("could not read uid/gid of PID %s from /proc", pid)
-	}
-	return uid, gid, nil
 }
 
 // ContainerFileSystem returns the container runtime's own root path for the
@@ -205,6 +175,9 @@ func GetCandidatePIDs(job *job.ProfilingJob) ([]string, error) {
 	err = filterPIDsToProfile(&pidsToProfile, job.Pgrep)
 	if err != nil {
 		return nil, err
+	}
+	if len(pidsToProfile) == 0 {
+		return nil, errors.Errorf("no process of container ID: %s matches pgrep: %s", job.ContainerID, job.Pgrep)
 	}
 
 	// If more than one PID is detected, a notice is shown
