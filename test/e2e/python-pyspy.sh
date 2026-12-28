@@ -43,12 +43,12 @@ chmod 0644 "$work/app.py"
 # profile <target>: prints the decompressed raw profile, or the agent's output
 # on stderr and returns 1.
 profile() {
-	local agent file
-	agent=$(docker run -d --privileged --pid="container:$1" --entrypoint /app/agent "$image" \
+	local agent="$1-agent" file
+	docker run -d --name "$agent" --privileged --pid="container:$1" --entrypoint /app/agent "$image" \
 		--target-container-id e2e --target-container-runtime containerd \
 		--target-container-runtime-path /run/containerd --pid 1 --lang python \
 		--profiling-tool pyspy --output-type raw --duration 5s \
-		--grace-period-ending 30s --compressor-type gzip)
+		--grace-period-ending 30s --compressor-type gzip >/dev/null
 	for _ in $(seq 1 45); do
 		docker logs "$agent" 2>&1 | grep -q '"type":"\(result\|error\)"' && break
 		sleep 1
@@ -66,8 +66,10 @@ profile() {
 
 targets=(python:3.12-alpine python:3.14.4-alpine python:3.14.6-alpine python:3.14.6-slim)
 for i in "${!targets[@]}"; do
+	# The agent is registered here too: profile runs in a subshell, so an entry
+	# it added itself would be lost and the agent would outlive a cancelled run.
+	containers+=("t-pyspy-$$-$i" "t-pyspy-$$-$i-agent")
 	docker run -d --name "t-pyspy-$$-$i" -v "$work/app.py:/app.py:ro" "${targets[$i]}" python /app.py >/dev/null
-	containers+=("t-pyspy-$$-$i")
 done
 sleep 3
 
