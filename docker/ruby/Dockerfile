@@ -13,6 +13,9 @@ WORKDIR /
 RUN git clone --depth 1 https://github.com/brendangregg/FlameGraph \
     && git clone --depth 1 --branch v0.27.0 https://github.com/rbspy/rbspy
 WORKDIR /rbspy
+# rbspy's cargo config names a cross compiler, aarch64-linux-gnu-gcc, as the arm64
+# linker. UBI has no such command, and this stage builds natively, so use gcc.
+ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=gcc
 RUN cargo build --release
 
 # One Red Hat UBI 9 image for every platform.
