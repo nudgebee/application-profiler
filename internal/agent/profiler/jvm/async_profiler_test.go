@@ -428,6 +428,19 @@ func Test_asyncProfilerManager_copyProfilerToTmpDir(t *testing.T) {
 	assert.Nil(t, a.copyProfilerToTmpDir())
 }
 
+// Test_asyncProfilerCommands_runTheImageScript — the agent runs profiler.sh as root
+// in a privileged pod. Run from the target's /tmp, the target could replace it.
+func Test_asyncProfilerCommands_runTheImageScript(t *testing.T) {
+	commander := executil.NewCommander()
+	j := &job.ProfilingJob{OutputType: api.FlameGraph, Event: api.Itimer}
+
+	start := asyncProfilerCommand(commander, j, "1000", "/tmp/agent-flamegraph.html")
+	stop := asyncProfilerStopCommand(commander, j, "1000")
+
+	assert.Equal(t, "/app/async-profiler/profiler.sh", start.Path)
+	assert.Equal(t, "/app/async-profiler/profiler.sh", stop.Path)
+}
+
 // Test_targetUsesMusl — libasyncProfiler.so is dlopen'd by the target JVM, so
 // getting this wrong fails the attach with "libc.musl-x86_64.so.1: cannot open
 // shared object file" and the profile comes back empty.

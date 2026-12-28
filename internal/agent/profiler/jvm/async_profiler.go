@@ -24,13 +24,22 @@ import (
 )
 
 const (
+	// asyncProfilerImageDir holds what we execute, as root in a privileged pod.
+	// It must never move to the target's /tmp: the target could replace the
+	// files and run its own code as root on the node.
+	asyncProfilerImageDir = "/app/async-profiler"
+	profilerSh            = asyncProfilerImageDir + "/profiler.sh"
+	// The image ships the glibc build of the library under the default name and
+	// the musl build beside it.
+	profilerImageLib     = asyncProfilerImageDir + "/build/libasyncProfiler.so"
+	profilerImageLibMusl = asyncProfilerImageDir + "/build/libasyncProfiler-musl.so"
+
+	// asyncProfilerDir is in the target's /tmp and holds only the library.
 	asyncProfilerDir = "/tmp/async-profiler"
-	profilerSh       = asyncProfilerDir + "/profiler.sh"
-	// profilerLib is the path profiler.sh hands to the target JVM to dlopen.
-	// The image ships the glibc build under this name and the musl build
-	// beside it; selectProfilerLibrary swaps them when the target is musl.
-	profilerLib                   = asyncProfilerDir + "/build/libasyncProfiler.so"
-	profilerLibMusl               = asyncProfilerDir + "/build/libasyncProfiler-musl.so"
+	// profilerLib is the path profiler.sh hands to the target JVM to dlopen. Only
+	// the target may load it: once staged, the target can control its content.
+	profilerLib = asyncProfilerDir + "/build/libasyncProfiler.so"
+
 	asyncProfilerDelayBetweenJobs = 2 * time.Second
 )
 
@@ -143,11 +152,11 @@ func (j *asyncProfilerManager) linkTmpDirToTargetTmpDir(targetTmpDir string) err
 	return os.Symlink(targetTmpDir, common.TmpDir())
 }
 
-// copyProfilerToTmpDir replaces the files instead of writing over them. A JVM
-// profiled before still has libasyncProfiler.so mapped, and writing another build
-// into that file crashes it.
+// copyProfilerToTmpDir stages the library for the target JVM. install replaces an
+// existing file instead of writing over it. A JVM profiled before still has
+// libasyncProfiler.so mapped, and writing another build into that file crashes it.
 func (j *asyncProfilerManager) copyProfilerToTmpDir() error {
-	cmd := j.commander.Command("cp", "-r", "--remove-destination", "/app/async-profiler", common.TmpDir())
+	cmd := j.commander.Command("install", "-D", "-m", "0755", profilerImageLib, profilerLib)
 	return cmd.Run()
 }
 
@@ -162,7 +171,7 @@ func (j *asyncProfilerManager) selectProfilerLibrary(targetFs string) error {
 		return nil
 	}
 	log.DebugLogLn("The target is musl-based; using the musl build of libasyncProfiler.so")
-	cmd := j.commander.Command("cp", "--remove-destination", profilerLibMusl, profilerLib)
+	cmd := j.commander.Command("install", "-D", "-m", "0755", profilerImageLibMusl, profilerLib)
 	return cmd.Run()
 }
 

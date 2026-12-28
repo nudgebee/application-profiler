@@ -110,11 +110,9 @@ jattach() {
     if [ $RET -ne 0 ]; then
         if [ $RET -eq 255 ]; then
             echo "Failed to inject profiler into $PID"
-            if [ "$UNAME_S" = "Darwin" ]; then
-                otool -L "$PROFILER"
-            else
-                LD_PRELOAD="$PROFILER" /bin/true
-            fi
+            # Upstream loads "$PROFILER" into /bin/true here to show why it failed.
+            # That file is in the target's /tmp, and this script runs as root, so
+            # the target could run its own code as root.
         fi
 
         mirror_log
@@ -126,12 +124,14 @@ jattach() {
     set -e
 }
 
-SCRIPT_DIR="/tmp/async-profiler"
+# Run only the image's own files. The target can write to its /tmp.
+SCRIPT_DIR="/app/async-profiler"
 JATTACH=$SCRIPT_DIR/build/jattach
 FDTRANSFER=$SCRIPT_DIR/build/fdtransfer
 USE_FDTRANSFER="false"
 FDTRANSFER_PATH=""
-PROFILER=$SCRIPT_DIR/build/libasyncProfiler.so
+# The target JVM loads this one, so it has to be in the target's /tmp.
+PROFILER=/tmp/async-profiler/build/libasyncProfiler.so
 ACTION="collect"
 DURATION="60"
 FILE=""
