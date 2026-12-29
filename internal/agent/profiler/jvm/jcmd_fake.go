@@ -64,7 +64,7 @@ func (f *fakeJcmdManagerMethod) InvokedTimes() int {
 	return f.invokes
 }
 
-func (f *fakeJcmdManager) invoke(*job.ProfilingJob, string) (error, time.Duration) {
+func (f *fakeJcmdManager) invoke(*job.ProfilingJob, string, string) (error, time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var err error
@@ -84,25 +84,12 @@ func (f *fakeJcmdManager) invoke(*job.ProfilingJob, string) (error, time.Duratio
 	return err, duration
 }
 
-func (f *fakeJcmdManager) removeTmpDir() error {
+func (f *fakeJcmdManager) removeOldResults(_, _ string) error {
 	var err error
-	f.fakeMethods["removeTmpDir"].invokes++
-	if f.fakeMethods["removeTmpDir"].fakeReturnValues != nil && len(f.fakeMethods["removeTmpDir"].fakeReturnValues) > 0 {
-		f.fakeMethods["removeTmpDir"].indexExecution++
-		arg0 := f.fakeMethods["removeTmpDir"].fakeReturnValues[f.fakeMethods["removeTmpDir"].indexExecution-1].([]interface{})[0]
-		if arg0 != nil {
-			err = arg0.(error)
-		}
-	}
-	return err
-}
-
-func (f *fakeJcmdManager) linkTmpDirToTargetTmpDir(s string) error {
-	var err error
-	f.fakeMethods["linkTmpDirToTargetTmpDir"].invokes++
-	if f.fakeMethods["linkTmpDirToTargetTmpDir"].fakeReturnValues != nil && len(f.fakeMethods["linkTmpDirToTargetTmpDir"].fakeReturnValues) > 0 {
-		f.fakeMethods["linkTmpDirToTargetTmpDir"].indexExecution++
-		arg0 := f.fakeMethods["linkTmpDirToTargetTmpDir"].fakeReturnValues[f.fakeMethods["linkTmpDirToTargetTmpDir"].indexExecution-1].([]interface{})[0]
+	f.fakeMethods["removeOldResults"].invokes++
+	if f.fakeMethods["removeOldResults"].fakeReturnValues != nil && len(f.fakeMethods["removeOldResults"].fakeReturnValues) > 0 {
+		f.fakeMethods["removeOldResults"].indexExecution++
+		arg0 := f.fakeMethods["removeOldResults"].fakeReturnValues[f.fakeMethods["removeOldResults"].indexExecution-1].([]interface{})[0]
 		if arg0 != nil {
 			err = arg0.(error)
 		}
@@ -117,12 +104,12 @@ func (f *fakeJcmdManager) cleanUp(profilingJob *job.ProfilingJob, s string) {
 	}
 }
 
-func (f *fakeJcmdManager) copyJfrSettingsToTmpDir() error {
+func (f *fakeJcmdManager) stageJfrSettings(_ string) error {
 	var err error
-	f.fakeMethods["copyJfrSettingsToTmpDir"].invokes++
-	if f.fakeMethods["copyJfrSettingsToTmpDir"].fakeReturnValues != nil && len(f.fakeMethods["copyJfrSettingsToTmpDir"].fakeReturnValues) > 0 {
-		f.fakeMethods["copyJfrSettingsToTmpDir"].indexExecution++
-		arg0 := f.fakeMethods["copyJfrSettingsToTmpDir"].fakeReturnValues[f.fakeMethods["copyJfrSettingsToTmpDir"].indexExecution-1].([]interface{})[0]
+	f.fakeMethods["stageJfrSettings"].invokes++
+	if f.fakeMethods["stageJfrSettings"].fakeReturnValues != nil && len(f.fakeMethods["stageJfrSettings"].fakeReturnValues) > 0 {
+		f.fakeMethods["stageJfrSettings"].indexExecution++
+		arg0 := f.fakeMethods["stageJfrSettings"].fakeReturnValues[f.fakeMethods["stageJfrSettings"].indexExecution-1].([]interface{})[0]
 		if arg0 != nil {
 			err = arg0.(error)
 		}
@@ -130,7 +117,7 @@ func (f *fakeJcmdManager) copyJfrSettingsToTmpDir() error {
 	return err
 }
 
-func (f *fakeJcmdManager) handleProfilingResult(job *job.ProfilingJob, fileName string, out bytes.Buffer, targetPID string) error {
+func (f *fakeJcmdManager) handleProfilingResult(job *job.ProfilingJob, fileName string, out bytes.Buffer, targetPID, targetFs string) error {
 	var err error
 	f.fakeMethods["handleProfilingResult"].invokes++
 	if f.fakeMethods["handleProfilingResult"].fakeReturnValues != nil && len(f.fakeMethods["handleProfilingResult"].fakeReturnValues) > 0 {

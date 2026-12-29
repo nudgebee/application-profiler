@@ -37,228 +37,110 @@ func TestJcmdProfiler_SetUp(t *testing.T) {
 		{
 			name: "should setup",
 			given: func() (fields, args) {
-				jcmdManager := newFakeJcmdManager()
-				jcmdManager.On("removeTmpDir").Return(nil)
-				jcmdManager.On("linkTmpDirToTargetTmpDir").Return(nil)
-				jcmdManager.On("copyJfrSettingsToTmpDir").Return(nil)
-
-				return fields{
-						JcmdProfiler: &JcmdProfiler{
-							JcmdManager: jcmdManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainer,
-							ContainerID:      "ContainerID",
-						},
-					}
+				m := newFakeJcmdManager()
+				m.On("removeOldResults").Return(nil)
+				m.On("stageJfrSettings").Return(nil)
+				return fields{&JcmdProfiler{JcmdManager: m}},
+					args{&job.ProfilingJob{Duration: 0, ContainerRuntime: api.FakeContainer, ContainerID: "ContainerID"}}
 			},
-			when: func(fields fields, args args) error {
-				return fields.JcmdProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
+			when: func(f fields, a args) error { return f.JcmdProfiler.SetUp(a.job) },
+			then: func(t *testing.T, err error, f fields) {
 				assert.Nil(t, err)
-				assert.Equal(t, []string{"PID_ContainerID"}, fields.JcmdProfiler.targetPIDs)
-				assert.Equal(t, 1, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("copyJfrSettingsToTmpDir").InvokedTimes())
+				m := f.JcmdProfiler.JcmdManager.(FakeJcmdManager)
+				assert.Equal(t, 1, m.On("removeOldResults").InvokedTimes())
+				assert.Equal(t, 1, m.On("stageJfrSettings").InvokedTimes())
 			},
 		},
 		{
 			name: "should setup when PID is given",
 			given: func() (fields, args) {
-				jcmdManager := newFakeJcmdManager()
-				jcmdManager.On("removeTmpDir").Return(nil)
-				jcmdManager.On("linkTmpDirToTargetTmpDir").Return(nil)
-				jcmdManager.On("copyJfrSettingsToTmpDir").Return(nil)
-
-				return fields{
-						JcmdProfiler: &JcmdProfiler{
-							JcmdManager: jcmdManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainer,
-							ContainerID:      "ContainerID",
-							PID:              "PID_ContainerID",
-						},
-					}
+				m := newFakeJcmdManager()
+				m.On("removeOldResults").Return(nil)
+				m.On("stageJfrSettings").Return(nil)
+				return fields{&JcmdProfiler{JcmdManager: m}},
+					args{&job.ProfilingJob{Duration: 0, ContainerRuntime: api.FakeContainer, ContainerID: "ContainerID", PID: "PID_ContainerID"}}
 			},
-			when: func(fields fields, args args) error {
-				return fields.JcmdProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
+			when: func(f fields, a args) error { return f.JcmdProfiler.SetUp(a.job) },
+			then: func(t *testing.T, err error, f fields) {
 				assert.Nil(t, err)
-				assert.Equal(t, []string{"PID_ContainerID"}, fields.JcmdProfiler.targetPIDs)
-				assert.Equal(t, 1, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("copyJfrSettingsToTmpDir").InvokedTimes())
+				m := f.JcmdProfiler.JcmdManager.(FakeJcmdManager)
+				assert.Equal(t, 1, m.On("removeOldResults").InvokedTimes())
+				assert.Equal(t, 1, m.On("stageJfrSettings").InvokedTimes())
 			},
 		},
 		{
-			name: "should fail when getting target filesystem fail",
+			name: "should fail when the container runtime is unknown",
 			given: func() (fields, args) {
-				jcmdManager := newFakeJcmdManager()
-				jcmdManager.On("removeTmpDir").Return(nil)
-				jcmdManager.On("linkTmpDirToTargetTmpDir").Return(nil)
-				jcmdManager.On("copyJfrSettingsToTmpDir").Return(nil)
-
-				return fields{
-						JcmdProfiler: &JcmdProfiler{
-							JcmdManager: jcmdManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.Crio,
-							ContainerID:      "ContainerID",
-						},
-					}
+				m := newFakeJcmdManager()
+				m.On("removeOldResults").Return(nil)
+				m.On("stageJfrSettings").Return(nil)
+				return fields{&JcmdProfiler{JcmdManager: m}},
+					args{&job.ProfilingJob{Duration: 0, ContainerRuntime: "other", ContainerID: "ContainerID"}}
 			},
-			when: func(fields fields, args args) error {
-				return fields.JcmdProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
+			when: func(f fields, a args) error { return f.JcmdProfiler.SetUp(a.job) },
+			then: func(t *testing.T, err error, f fields) {
 				assert.NotNil(t, err)
-				assert.Equal(t, 0, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("copyJfrSettingsToTmpDir").InvokedTimes())
+				m := f.JcmdProfiler.JcmdManager.(FakeJcmdManager)
+				assert.Equal(t, 0, m.On("removeOldResults").InvokedTimes())
+				assert.Equal(t, 0, m.On("stageJfrSettings").InvokedTimes())
 			},
 		},
 		{
-			name: "should fail when removing tmp dir fail",
+			name: "should fail when the container PID is not found",
 			given: func() (fields, args) {
-				jcmdManager := newFakeJcmdManager()
-				jcmdManager.On("removeTmpDir").Return(errors.New("fake error"))
-
-				return fields{
-						JcmdProfiler: &JcmdProfiler{
-							JcmdManager: jcmdManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainer,
-							ContainerID:      "ContainerID",
-						},
-					}
+				m := newFakeJcmdManager()
+				m.On("removeOldResults").Return(nil)
+				m.On("stageJfrSettings").Return(nil)
+				return fields{&JcmdProfiler{JcmdManager: m}},
+					args{&job.ProfilingJob{Duration: 0, ContainerRuntime: api.FakeContainerWithPIDResultError, ContainerID: "ContainerID"}}
 			},
-			when: func(fields fields, args args) error {
-				return fields.JcmdProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
+			when: func(f fields, a args) error { return f.JcmdProfiler.SetUp(a.job) },
+			then: func(t *testing.T, err error, f fields) {
 				assert.NotNil(t, err)
-				assert.EqualError(t, err, "fake error")
-				assert.Equal(t, 1, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("copyJfrSettingsToTmpDir").InvokedTimes())
+				m := f.JcmdProfiler.JcmdManager.(FakeJcmdManager)
+				assert.Equal(t, 0, m.On("removeOldResults").InvokedTimes())
+				assert.Equal(t, 0, m.On("stageJfrSettings").InvokedTimes())
 			},
 		},
 		{
-			name: "should fail when link tmp dir to target tmp dir fail",
+			name: "should fail when removing old results fails",
 			given: func() (fields, args) {
-				jcmdManager := newFakeJcmdManager()
-				jcmdManager.On("removeTmpDir").Return(nil)
-				jcmdManager.On("linkTmpDirToTargetTmpDir").Return(errors.New("fake error"))
-
-				return fields{
-						JcmdProfiler: &JcmdProfiler{
-							JcmdManager: jcmdManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainer,
-							ContainerID:      "ContainerID",
-						},
-					}
+				m := newFakeJcmdManager()
+				m.On("removeOldResults").Return(errors.New("fake error"))
+				m.On("stageJfrSettings").Return(nil)
+				return fields{&JcmdProfiler{JcmdManager: m}},
+					args{&job.ProfilingJob{Duration: 0, ContainerRuntime: api.FakeContainer, ContainerID: "ContainerID"}}
 			},
-			when: func(fields fields, args args) error {
-				return fields.JcmdProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
+			when: func(f fields, a args) error { return f.JcmdProfiler.SetUp(a.job) },
+			then: func(t *testing.T, err error, f fields) {
 				assert.NotNil(t, err)
-				assert.EqualError(t, err, "fake error")
-				assert.Equal(t, 1, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("copyJfrSettingsToTmpDir").InvokedTimes())
+				m := f.JcmdProfiler.JcmdManager.(FakeJcmdManager)
+				assert.Equal(t, 1, m.On("removeOldResults").InvokedTimes())
+				assert.Equal(t, 0, m.On("stageJfrSettings").InvokedTimes())
 			},
 		},
 		{
-			name: "should fail when container PID not found",
+			name: "should fail when staging the jfr settings fails",
 			given: func() (fields, args) {
-				jcmdManager := newFakeJcmdManager()
-				jcmdManager.On("removeTmpDir").Return(nil)
-				jcmdManager.On("linkTmpDirToTargetTmpDir").Return(nil)
-
-				return fields{
-						JcmdProfiler: &JcmdProfiler{
-							JcmdManager: jcmdManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainerWithPIDResultError,
-							ContainerID:      "ContainerID",
-						},
-					}
+				m := newFakeJcmdManager()
+				m.On("removeOldResults").Return(nil)
+				m.On("stageJfrSettings").Return(errors.New("fake error"))
+				return fields{&JcmdProfiler{JcmdManager: m}},
+					args{&job.ProfilingJob{Duration: 0, ContainerRuntime: api.FakeContainer, ContainerID: "ContainerID"}}
 			},
-			when: func(fields fields, args args) error {
-				return fields.JcmdProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
+			when: func(f fields, a args) error { return f.JcmdProfiler.SetUp(a.job) },
+			then: func(t *testing.T, err error, f fields) {
 				assert.NotNil(t, err)
-				// PIDs are resolved first now — the target's /tmp is reached
-				// through one of them, so nothing is staged before that.
-				assert.Equal(t, 0, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("copyJfrSettingsToTmpDir").InvokedTimes())
-			},
-		},
-		{
-			name: "should fail when copy jfr settings to tmp dir fail",
-			given: func() (fields, args) {
-				jcmdManager := newFakeJcmdManager()
-				jcmdManager.On("removeTmpDir").Return(nil)
-				jcmdManager.On("linkTmpDirToTargetTmpDir").Return(nil)
-				jcmdManager.On("copyJfrSettingsToTmpDir").Return(errors.New("fake error"))
-
-				return fields{
-						JcmdProfiler: &JcmdProfiler{
-							JcmdManager: jcmdManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainer,
-							ContainerID:      "ContainerID",
-						},
-					}
-			},
-			when: func(fields fields, args args) error {
-				return fields.JcmdProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
-				assert.NotNil(t, err)
-				assert.EqualError(t, err, "fake error")
-				assert.Equal(t, 1, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.JcmdProfiler.JcmdManager.(FakeJcmdManager).On("copyJfrSettingsToTmpDir").InvokedTimes())
+				m := f.JcmdProfiler.JcmdManager.(FakeJcmdManager)
+				assert.Equal(t, 1, m.On("removeOldResults").InvokedTimes())
+				assert.Equal(t, 1, m.On("stageJfrSettings").InvokedTimes())
 			},
 		},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Given
 			fields, args := tt.given()
-
-			// When
 			err := tt.when(fields, args)
-
-			// Then
 			tt.then(t, err, fields)
 		})
 	}

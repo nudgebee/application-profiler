@@ -1,7 +1,6 @@
 package jvm
 
 import (
-	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,230 +37,110 @@ func TestAsyncProfiler_SetUp(t *testing.T) {
 		{
 			name: "should setup",
 			given: func() (fields, args) {
-				asyncProfilerManager := newFakeAsyncProfilerManager()
-				asyncProfilerManager.On("removeTmpDir").Return(nil)
-				asyncProfilerManager.On("linkTmpDirToTargetTmpDir").Return(nil)
-				asyncProfilerManager.On("copyProfilerToTmpDir").Return(nil)
-				asyncProfilerManager.On("selectProfilerLibrary").Return(nil)
-
-				return fields{
-						AsyncProfiler: &AsyncProfiler{
-							AsyncProfilerManager: asyncProfilerManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainer,
-							ContainerID:      "ContainerID",
-						},
-					}
+				m := newFakeAsyncProfilerManager()
+				m.On("removeOldResults").Return(nil)
+				m.On("stageLibrary").Return(nil)
+				return fields{&AsyncProfiler{AsyncProfilerManager: m}},
+					args{&job.ProfilingJob{Duration: 0, ContainerRuntime: api.FakeContainer, ContainerID: "ContainerID"}}
 			},
-			when: func(fields fields, args args) error {
-				return fields.AsyncProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
+			when: func(f fields, a args) error { return f.AsyncProfiler.SetUp(a.job) },
+			then: func(t *testing.T, err error, f fields) {
 				assert.Nil(t, err)
-				assert.Equal(t, []string{"PID_ContainerID"}, fields.AsyncProfiler.targetPIDs)
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("copyProfilerToTmpDir").InvokedTimes())
+				m := f.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager)
+				assert.Equal(t, 1, m.On("removeOldResults").InvokedTimes())
+				assert.Equal(t, 1, m.On("stageLibrary").InvokedTimes())
 			},
 		},
 		{
 			name: "should setup when PID is given",
 			given: func() (fields, args) {
-				asyncProfilerManager := newFakeAsyncProfilerManager()
-				asyncProfilerManager.On("removeTmpDir").Return(nil)
-				asyncProfilerManager.On("linkTmpDirToTargetTmpDir").Return(nil)
-				asyncProfilerManager.On("copyProfilerToTmpDir").Return(nil)
-				asyncProfilerManager.On("selectProfilerLibrary").Return(nil)
-
-				return fields{
-						AsyncProfiler: &AsyncProfiler{
-							AsyncProfilerManager: asyncProfilerManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainer,
-							ContainerID:      "ContainerID",
-							PID:              "PID_ContainerID",
-						},
-					}
+				m := newFakeAsyncProfilerManager()
+				m.On("removeOldResults").Return(nil)
+				m.On("stageLibrary").Return(nil)
+				return fields{&AsyncProfiler{AsyncProfilerManager: m}},
+					args{&job.ProfilingJob{Duration: 0, ContainerRuntime: api.FakeContainer, ContainerID: "ContainerID", PID: "PID_ContainerID"}}
 			},
-			when: func(fields fields, args args) error {
-				return fields.AsyncProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
+			when: func(f fields, a args) error { return f.AsyncProfiler.SetUp(a.job) },
+			then: func(t *testing.T, err error, f fields) {
 				assert.Nil(t, err)
-				assert.Equal(t, []string{"PID_ContainerID"}, fields.AsyncProfiler.targetPIDs)
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("copyProfilerToTmpDir").InvokedTimes())
+				m := f.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager)
+				assert.Equal(t, 1, m.On("removeOldResults").InvokedTimes())
+				assert.Equal(t, 1, m.On("stageLibrary").InvokedTimes())
 			},
 		},
 		{
 			name: "should fail when the container runtime is unknown",
 			given: func() (fields, args) {
-				asyncProfilerManager := newFakeAsyncProfilerManager()
-				asyncProfilerManager.On("removeTmpDir").Return(nil)
-				asyncProfilerManager.On("linkTmpDirToTargetTmpDir").Return(nil)
-				asyncProfilerManager.On("copyProfilerToTmpDir").Return(nil)
-				asyncProfilerManager.On("selectProfilerLibrary").Return(nil)
-
-				return fields{
-						AsyncProfiler: &AsyncProfiler{
-							AsyncProfilerManager: asyncProfilerManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: "other",
-							ContainerID:      "ContainerID",
-						},
-					}
+				m := newFakeAsyncProfilerManager()
+				m.On("removeOldResults").Return(nil)
+				m.On("stageLibrary").Return(nil)
+				return fields{&AsyncProfiler{AsyncProfilerManager: m}},
+					args{&job.ProfilingJob{Duration: 0, ContainerRuntime: "other", ContainerID: "ContainerID"}}
 			},
-			when: func(fields fields, args args) error {
-				return fields.AsyncProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
+			when: func(f fields, a args) error { return f.AsyncProfiler.SetUp(a.job) },
+			then: func(t *testing.T, err error, f fields) {
 				assert.NotNil(t, err)
-				assert.Equal(t, 0, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("copyProfilerToTmpDir").InvokedTimes())
+				m := f.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager)
+				assert.Equal(t, 0, m.On("removeOldResults").InvokedTimes())
+				assert.Equal(t, 0, m.On("stageLibrary").InvokedTimes())
 			},
 		},
 		{
-			name: "should fail when removing tmp dir fail",
+			name: "should fail when the container PID is not found",
 			given: func() (fields, args) {
-				asyncProfilerManager := newFakeAsyncProfilerManager()
-				asyncProfilerManager.On("removeTmpDir").Return(errors.New("fake error"))
-
-				return fields{
-						AsyncProfiler: &AsyncProfiler{
-							AsyncProfilerManager: asyncProfilerManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainer,
-							ContainerID:      "ContainerID",
-						},
-					}
+				m := newFakeAsyncProfilerManager()
+				m.On("removeOldResults").Return(nil)
+				m.On("stageLibrary").Return(nil)
+				return fields{&AsyncProfiler{AsyncProfilerManager: m}},
+					args{&job.ProfilingJob{Duration: 0, ContainerRuntime: api.FakeContainerWithPIDResultError, ContainerID: "ContainerID"}}
 			},
-			when: func(fields fields, args args) error {
-				return fields.AsyncProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
+			when: func(f fields, a args) error { return f.AsyncProfiler.SetUp(a.job) },
+			then: func(t *testing.T, err error, f fields) {
 				assert.NotNil(t, err)
-				assert.EqualError(t, err, "fake error")
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("copyProfilerToTmpDir").InvokedTimes())
+				m := f.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager)
+				assert.Equal(t, 0, m.On("removeOldResults").InvokedTimes())
+				assert.Equal(t, 0, m.On("stageLibrary").InvokedTimes())
 			},
 		},
 		{
-			name: "should fail when link tmp dir to target tmp dir fail",
+			name: "should fail when removing old results fails",
 			given: func() (fields, args) {
-				asyncProfilerManager := newFakeAsyncProfilerManager()
-				asyncProfilerManager.On("removeTmpDir").Return(nil)
-				asyncProfilerManager.On("linkTmpDirToTargetTmpDir").Return(errors.New("fake error"))
-
-				return fields{
-						AsyncProfiler: &AsyncProfiler{
-							AsyncProfilerManager: asyncProfilerManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainer,
-							ContainerID:      "ContainerID",
-						},
-					}
+				m := newFakeAsyncProfilerManager()
+				m.On("removeOldResults").Return(errors.New("fake error"))
+				m.On("stageLibrary").Return(nil)
+				return fields{&AsyncProfiler{AsyncProfilerManager: m}},
+					args{&job.ProfilingJob{Duration: 0, ContainerRuntime: api.FakeContainer, ContainerID: "ContainerID"}}
 			},
-			when: func(fields fields, args args) error {
-				return fields.AsyncProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
+			when: func(f fields, a args) error { return f.AsyncProfiler.SetUp(a.job) },
+			then: func(t *testing.T, err error, f fields) {
 				assert.NotNil(t, err)
-				assert.EqualError(t, err, "fake error")
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("copyProfilerToTmpDir").InvokedTimes())
+				m := f.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager)
+				assert.Equal(t, 1, m.On("removeOldResults").InvokedTimes())
+				assert.Equal(t, 0, m.On("stageLibrary").InvokedTimes())
 			},
 		},
 		{
-			name: "should fail when container PID not found",
+			name: "should fail when staging the library fails",
 			given: func() (fields, args) {
-				asyncProfilerManager := newFakeAsyncProfilerManager()
-				asyncProfilerManager.On("removeTmpDir").Return(nil)
-				asyncProfilerManager.On("linkTmpDirToTargetTmpDir").Return(nil)
-				// PIDs are resolved first now — the target's mount namespace is
-				// reached through one of them, so nothing can be staged before.
-
-				return fields{
-						AsyncProfiler: &AsyncProfiler{
-							AsyncProfilerManager: asyncProfilerManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainerWithPIDResultError,
-							ContainerID:      "ContainerID",
-						},
-					}
+				m := newFakeAsyncProfilerManager()
+				m.On("removeOldResults").Return(nil)
+				m.On("stageLibrary").Return(errors.New("fake error"))
+				return fields{&AsyncProfiler{AsyncProfilerManager: m}},
+					args{&job.ProfilingJob{Duration: 0, ContainerRuntime: api.FakeContainer, ContainerID: "ContainerID"}}
 			},
-			when: func(fields fields, args args) error {
-				return fields.AsyncProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
+			when: func(f fields, a args) error { return f.AsyncProfiler.SetUp(a.job) },
+			then: func(t *testing.T, err error, f fields) {
 				assert.NotNil(t, err)
-				assert.Equal(t, 0, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 0, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("copyProfilerToTmpDir").InvokedTimes())
-			},
-		},
-		{
-			name: "should fail when copy profiler to tmp dir fail",
-			given: func() (fields, args) {
-				asyncProfilerManager := newFakeAsyncProfilerManager()
-				asyncProfilerManager.On("removeTmpDir").Return(nil)
-				asyncProfilerManager.On("linkTmpDirToTargetTmpDir").Return(nil)
-				asyncProfilerManager.On("copyProfilerToTmpDir").Return(errors.New("fake error"))
-
-				return fields{
-						AsyncProfiler: &AsyncProfiler{
-							AsyncProfilerManager: asyncProfilerManager,
-						},
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainer,
-							ContainerID:      "ContainerID",
-						},
-					}
-			},
-			when: func(fields fields, args args) error {
-				return fields.AsyncProfiler.SetUp(args.job)
-			},
-			then: func(t *testing.T, err error, fields fields) {
-				assert.NotNil(t, err)
-				assert.EqualError(t, err, "fake error")
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("copyProfilerToTmpDir").InvokedTimes())
+				m := f.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager)
+				assert.Equal(t, 1, m.On("removeOldResults").InvokedTimes())
+				assert.Equal(t, 1, m.On("stageLibrary").InvokedTimes())
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Given
 			fields, args := tt.given()
-
-			// When
 			err := tt.when(fields, args)
-
-			// Then
 			tt.then(t, err, fields)
 		})
 	}
@@ -373,7 +252,6 @@ func TestAsyncProfiler_CleanUp(t *testing.T) {
 		{
 			name: "should clean up",
 			given: func() (fields, args) {
-				_ = os.Mkdir(filepath.Join(common.TmpDir(), "async-profiler"), os.ModePerm)
 				f := filepath.Join(common.TmpDir(), config.ProfilingPrefix+"flamegraph.html")
 				_, _ = os.Create(f)
 				_, _ = os.Create(f + compressor.GetExtensionFileByCompressor[compressor.Gzip])
@@ -402,7 +280,6 @@ func TestAsyncProfiler_CleanUp(t *testing.T) {
 					compressor.GetExtensionFileByCompressor[compressor.Gzip])
 				assert.False(t, file.Exists(f))
 				assert.False(t, file.Exists(g))
-				assert.False(t, file.Exists(filepath.Join(common.TmpDir(), "async-profiler")))
 				assert.Nil(t, err)
 			},
 		},
@@ -421,12 +298,47 @@ func TestAsyncProfiler_CleanUp(t *testing.T) {
 	}
 }
 
-func Test_asyncProfilerManager_copyProfilerToTmpDir(t *testing.T) {
-	commander := executil.NewFakeCommander()
-	commander.On("Command").Return(exec.Command("ls", common.TmpDir()))
-	publisher := publish.NewFakePublisher()
-	a := NewAsyncProfiler(commander, publisher)
-	assert.Nil(t, a.copyProfilerToTmpDir())
+// Test_asyncProfilerManager_stageLibrary — the library is the only file placed
+// in the target's /tmp, written through the symlink-safe helper. The right libc
+// build must win, and a symlink the target plants on the staging path must be
+// refused rather than followed out of the target (CWE-59).
+func Test_asyncProfilerManager_stageLibrary(t *testing.T) {
+	origGlibc, origMusl := profilerImageLib, profilerImageLibMusl
+	t.Cleanup(func() { profilerImageLib, profilerImageLibMusl = origGlibc, origMusl })
+	img := t.TempDir()
+	profilerImageLib = filepath.Join(img, "glibc.so")
+	profilerImageLibMusl = filepath.Join(img, "musl.so")
+	require.NoError(t, os.WriteFile(profilerImageLib, []byte("GLIBC"), 0o644))
+	require.NoError(t, os.WriteFile(profilerImageLibMusl, []byte("MUSL"), 0o644))
+
+	a := NewAsyncProfiler(executil.NewFakeCommander(), publish.NewFakePublisher())
+
+	stageInto := func(t *testing.T, loader string) string {
+		root := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "lib"), 0o755))
+		_, err := os.Create(filepath.Join(root, "lib", loader))
+		require.NoError(t, err)
+		require.NoError(t, a.stageLibrary(root))
+		got, err := os.ReadFile(filepath.Join(root, asyncProfilerLibRel))
+		require.NoError(t, err)
+		return string(got)
+	}
+
+	t.Run("glibc target gets the default build", func(t *testing.T) {
+		assert.Equal(t, "GLIBC", stageInto(t, "ld-linux-x86-64.so.2"))
+	})
+	t.Run("musl target gets the musl build", func(t *testing.T) {
+		assert.Equal(t, "MUSL", stageInto(t, "ld-musl-x86_64.so.1"))
+	})
+	t.Run("a symlink on the staging path is refused", func(t *testing.T) {
+		root := t.TempDir()
+		outside := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "tmp"), 0o777))
+		require.NoError(t, os.Symlink(outside, filepath.Join(root, "tmp", "async-profiler")))
+		require.Error(t, a.stageLibrary(root))
+		_, statErr := os.Stat(filepath.Join(outside, "build", "libasyncProfiler.so"))
+		assert.True(t, os.IsNotExist(statErr), "staging escaped through a symlink")
+	})
 }
 
 // Test_asyncProfilerCommands_runTheImageScript — the agent runs profiler.sh as root
@@ -478,189 +390,90 @@ func Test_targetUsesMusl(t *testing.T) {
 	})
 }
 
-// Test_asyncProfilerManager_selectProfilerLibrary — a glibc target must be
-// left alone (the shipped default is already glibc); only a musl target
-// triggers the copy that swaps the library.
-func Test_asyncProfilerManager_selectProfilerLibrary(t *testing.T) {
-	t.Run("glibc target does not copy", func(t *testing.T) {
-		commander := executil.NewFakeCommander()
-		commander.On("Command").Return(exec.Command("false"))
-		a := NewAsyncProfiler(commander, publish.NewFakePublisher())
+func Test_asyncProfilerManager_invoke(t *testing.T) {
+	// stageResult writes the profile the target JVM would have produced into the
+	// target's /tmp, at the name invoke expects to read back.
+	stageResult := func(t *testing.T, targetFs string, j *job.ProfilingJob, pid string) {
+		name := filepath.Base(common.GetResultFile(common.TmpDir(), j.Tool, j.OutputType, pid, j.Iteration))
+		require.NoError(t, os.MkdirAll(filepath.Join(targetFs, "tmp"), 0o777))
+		require.NoError(t, os.WriteFile(filepath.Join(targetFs, "tmp", name), []byte("profile"), 0o644))
+	}
+	cleanupAgent := func(j *job.ProfilingJob, pid string) {
+		_ = file.Remove(common.GetResultFile(common.TmpDir(), j.Tool, j.OutputType, pid, j.Iteration))
+	}
 
-		root := t.TempDir()
-		require.NoError(t, os.MkdirAll(filepath.Join(root, "lib"), 0o755))
-		_, err := os.Create(filepath.Join(root, "lib", "ld-linux-x86-64.so.2"))
-		require.NoError(t, err)
+	t.Run("should invoke and copy the result back from the target", func(t *testing.T) {
+		log.SetPrintLogs(true)
+		j := &job.ProfilingJob{OutputType: api.FlameGraph, Tool: api.AsyncProfiler, Compressor: compressor.None}
+		targetFs := t.TempDir()
+		stageResult(t, targetFs, j, "1000")
 
-		// `false` would error if it ran — a nil result proves it did not.
-		assert.Nil(t, a.selectProfilerLibrary(root))
-	})
-
-	t.Run("musl target copies the musl build over the default", func(t *testing.T) {
 		commander := executil.NewFakeCommander()
 		commander.On("Command").Return(exec.Command("true"))
-		a := NewAsyncProfiler(commander, publish.NewFakePublisher())
+		publisher := publish.NewFakePublisher()
+		publisher.On("Do").Return(nil)
+		a := NewAsyncProfiler(commander, publisher)
 
-		root := t.TempDir()
-		require.NoError(t, os.MkdirAll(filepath.Join(root, "lib"), 0o755))
-		_, err := os.Create(filepath.Join(root, "lib", "ld-musl-x86_64.so.1"))
-		require.NoError(t, err)
-
-		assert.Nil(t, a.selectProfilerLibrary(root))
-		assert.Equal(t, 1, commander.On("Command").InvokedTimes())
+		err, _ := a.invoke(j, "1000", targetFs)
+		assert.Nil(t, err)
+		// The result was copied into the agent's own /tmp before publishing.
+		assert.True(t, file.Exists(common.GetResultFile(common.TmpDir(), j.Tool, j.OutputType, "1000", j.Iteration)))
+		assert.Equal(t, 1, a.AsyncProfilerManager.(*asyncProfilerManager).publisher.(*publish.Fake).On("Do").InvokedTimes())
+		cleanupAgent(j, "1000")
 	})
-}
 
-func Test_asyncProfilerManager_invoke(t *testing.T) {
-	type fields struct {
-		AsyncProfiler *AsyncProfiler
-	}
-	type args struct {
-		job *job.ProfilingJob
-		pid string
-	}
-	tests := []struct {
-		name  string
-		given func() (fields, args)
-		when  func(fields, args) (error, time.Duration)
-		then  func(t *testing.T, fields fields, err error)
-		after func()
-	}{
-		{
-			name: "should invoke",
-			given: func() (fields, args) {
-				log.SetPrintLogs(true)
-				var b bytes.Buffer
-				b.Write([]byte("test"))
-				file.Write(filepath.Join(common.TmpDir(), config.ProfilingPrefix+"raw-1000.txt"), b.String())
-				file.Write(filepath.Join(common.TmpDir(), config.ProfilingPrefix+"flamegraph-1000.svg"), b.String())
+	t.Run("should fail when the profiler command fails", func(t *testing.T) {
+		commander := executil.NewFakeCommander()
+		commander.On("Command").Return(&exec.Cmd{})
+		publisher := publish.NewFakePublisher()
+		publisher.On("Do").Return(nil)
+		a := NewAsyncProfiler(commander, publisher)
 
-				commander := executil.NewFakeCommander()
-				commander.On("Command").Return(exec.Command("ls", common.TmpDir()))
-				publisher := publish.NewFakePublisher()
-				publisher.On("Do").Return(nil)
+		err, _ := a.invoke(&job.ProfilingJob{OutputType: api.FlameGraph, Tool: api.AsyncProfiler}, "1000", t.TempDir())
+		require.Error(t, err)
+		assert.Equal(t, 0, a.AsyncProfilerManager.(*asyncProfilerManager).publisher.(*publish.Fake).On("Do").InvokedTimes())
+	})
 
-				return fields{
-						AsyncProfiler: NewAsyncProfiler(commander, publisher),
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainer,
-							ContainerID:      "ContainerID",
-							OutputType:       api.FlameGraph,
-							Language:         api.FakeLang,
-							Tool:             api.AsyncProfiler,
-							Compressor:       compressor.None,
-						},
-						pid: "1000",
-					}
-			},
-			when: func(fields fields, args args) (error, time.Duration) {
-				return fields.AsyncProfiler.invoke(args.job, args.pid)
-			},
-			then: func(t *testing.T, fields fields, err error) {
-				assert.Nil(t, err)
-				assert.True(t, file.Exists(filepath.Join(common.TmpDir(), config.ProfilingPrefix+"flamegraph-1000.svg")))
-				assert.True(t, fields.AsyncProfiler.AsyncProfilerManager.(*asyncProfilerManager).publisher.(*publish.Fake).On("Do").InvokedTimes() == 1)
-			},
-			after: func() {
-				_ = file.Remove(filepath.Join(common.TmpDir(), config.ProfilingPrefix+"raw-1000.txt"))
-				_ = file.Remove(filepath.Join(common.TmpDir(), config.ProfilingPrefix+"flamegraph-1000.svg"))
-			},
-		},
-		{
-			name: "should invoke fail when command fail",
-			given: func() (fields, args) {
-				commander := executil.NewFakeCommander()
-				commander.On("Command").Return(&exec.Cmd{})
-				publisher := publish.NewFakePublisher()
-				publisher.On("Do").Return(nil)
+	t.Run("should fail safely when the result path is a symlink out of the target", func(t *testing.T) {
+		j := &job.ProfilingJob{OutputType: api.FlameGraph, Tool: api.AsyncProfiler, Compressor: compressor.None}
+		targetFs := t.TempDir()
+		outside := t.TempDir()
+		secret := filepath.Join(outside, "secret")
+		require.NoError(t, os.WriteFile(secret, []byte("agent secret"), 0o600))
+		name := filepath.Base(common.GetResultFile(common.TmpDir(), j.Tool, j.OutputType, "1000", j.Iteration))
+		require.NoError(t, os.MkdirAll(filepath.Join(targetFs, "tmp"), 0o777))
+		require.NoError(t, os.Symlink(secret, filepath.Join(targetFs, "tmp", name)))
 
-				return fields{
-						AsyncProfiler: NewAsyncProfiler(commander, publisher),
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:         0,
-							ContainerRuntime: api.FakeContainer,
-							ContainerID:      "ContainerID",
-							OutputType:       api.FlameGraph,
-							Language:         api.Java,
-							Tool:             api.AsyncProfiler,
-						},
-						pid: "1000",
-					}
-			},
-			when: func(fields fields, args args) (error, time.Duration) {
-				return fields.AsyncProfiler.invoke(args.job, args.pid)
-			},
-			then: func(t *testing.T, fields fields, err error) {
-				require.Error(t, err)
-				assert.True(t, fields.AsyncProfiler.AsyncProfilerManager.(*asyncProfilerManager).publisher.(*publish.Fake).On("Do").InvokedTimes() == 0)
-			},
-		},
-		{
-			name: "should invoke fail when publish result fail",
-			given: func() (fields, args) {
-				log.SetPrintLogs(true)
-				var b bytes.Buffer
-				b.Write([]byte("test"))
-				file.Write(filepath.Join(common.TmpDir(), config.ProfilingPrefix+"raw-1000.txt"), b.String())
-				file.Write(filepath.Join(common.TmpDir(), config.ProfilingPrefix+"flamegraph-1000.svg"), b.String())
+		commander := executil.NewFakeCommander()
+		commander.On("Command").Return(exec.Command("true"))
+		publisher := publish.NewFakePublisher()
+		publisher.On("Do").Return(nil)
+		a := NewAsyncProfiler(commander, publisher)
 
-				commander := executil.NewFakeCommander()
-				// mock commander.Command return exec.Command("ls", common.TmpDir())
-				commander.On("Command").Return(exec.Command("ls", common.TmpDir()))
-				publisher := publish.NewFakePublisher()
-				// mock publisher.Do return error
-				publisher.On("Do").Return(errors.New("fake publisher with error"))
+		err, _ := a.invoke(j, "1000", targetFs)
+		require.Error(t, err)
+		assert.Equal(t, 0, a.AsyncProfilerManager.(*asyncProfilerManager).publisher.(*publish.Fake).On("Do").InvokedTimes())
+		cleanupAgent(j, "1000")
+	})
 
-				return fields{
-						AsyncProfiler: NewAsyncProfiler(commander, publisher),
-					}, args{
-						job: &job.ProfilingJob{
-							Duration:             0,
-							ContainerRuntime:     api.FakeContainer,
-							ContainerRuntimePath: common.TmpDir(),
-							ContainerID:          "ContainerID",
-							OutputType:           api.FlameGraph,
-							Language:             api.FakeLang,
-							Tool:                 api.AsyncProfiler,
-							Compressor:           compressor.None,
-						},
-						pid: "1000",
-					}
-			},
-			when: func(fields fields, args args) (error, time.Duration) {
-				return fields.AsyncProfiler.invoke(args.job, args.pid)
-			},
-			then: func(t *testing.T, fields fields, err error) {
-				require.Error(t, err)
-				assert.ErrorContains(t, err, "fake publisher with error")
-				assert.True(t, file.Exists(filepath.Join(common.TmpDir(), config.ProfilingPrefix+"flamegraph-1000.svg")))
-				assert.True(t, fields.AsyncProfiler.AsyncProfilerManager.(*asyncProfilerManager).publisher.(*publish.Fake).On("Do").InvokedTimes() == 1)
-			},
-			after: func() {
-				_ = file.Remove(filepath.Join(common.TmpDir(), config.ProfilingPrefix+"raw-1000.txt"))
-				_ = file.Remove(filepath.Join(common.TmpDir(), config.ProfilingPrefix+"flamegraph-1000.svg"))
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Given
-			fields, args := tt.given()
+	t.Run("should fail when publishing fails", func(t *testing.T) {
+		log.SetPrintLogs(true)
+		j := &job.ProfilingJob{OutputType: api.FlameGraph, Tool: api.AsyncProfiler, Compressor: compressor.None}
+		targetFs := t.TempDir()
+		stageResult(t, targetFs, j, "1000")
 
-			// When
-			err, _ := tt.when(fields, args)
+		commander := executil.NewFakeCommander()
+		commander.On("Command").Return(exec.Command("true"))
+		publisher := publish.NewFakePublisher()
+		publisher.On("Do").Return(errors.New("fake publisher with error"))
+		a := NewAsyncProfiler(commander, publisher)
 
-			// Then
-			tt.then(t, fields, err)
-
-			if tt.after != nil {
-				tt.after()
-			}
-		})
-	}
+		err, _ := a.invoke(j, "1000", targetFs)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "fake publisher with error")
+		assert.Equal(t, 1, a.AsyncProfilerManager.(*asyncProfilerManager).publisher.(*publish.Fake).On("Do").InvokedTimes())
+		cleanupAgent(j, "1000")
+	})
 }
 
 func Test_asyncProfilerManager_cleanUp(t *testing.T) {

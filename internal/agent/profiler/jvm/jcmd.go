@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"time"
 
@@ -29,6 +28,7 @@ const (
 	jcmd                     = "/opt/jdk/bin/jcmd"
 	jfrSettingsImageFilePath = "/app/jfr/settings/jfr-profile.jfc"
 	jfrSettingsTmpFilePath   = "/tmp/jfr-profile.jfc"
+	jfrSettingsTmpRel        = "tmp/jfr-profile.jfc"
 	invocationName           = "name=pid_%s_%d_%s"
 	jcmdDelayBetweenJobs     = 2 * time.Second
 )
@@ -64,16 +64,16 @@ var jcmdStopCommand = func(commander executil.Commander, job *job.ProfilingJob, 
 
 type JcmdProfiler struct {
 	targetPIDs []string
+	targetFs   string
 	delay      time.Duration
 	JcmdManager
 }
 
 type JcmdManager interface {
-	removeTmpDir() error
-	linkTmpDirToTargetTmpDir(string) error
-	copyJfrSettingsToTmpDir() error
-	invoke(*job.ProfilingJob, string) (error, time.Duration)
-	handleProfilingResult(job *job.ProfilingJob, fileName string, out bytes.Buffer, targetPID string) error
+	removeOldResults(targetFs, pattern string) error
+	stageJfrSettings(targetFs string) error
+	invoke(profilingJob *job.ProfilingJob, pid, targetFs string) (error, time.Duration)
+	handleProfilingResult(job *job.ProfilingJob, fileName string, out bytes.Buffer, targetPID, targetFs string) error
 	handleJcmdRecording(targetPID string, iteration int, outputType string)
 	publishResult(compressor compressor.Type, fileName string, outputType api.OutputType, heapDumpSplitInChunkSize string) error
 	cleanUp(*job.ProfilingJob, string)
@@ -109,50 +109,52 @@ func (j *JcmdProfiler) SetUp(job *job.ProfilingJob) error {
 		recordingPIDs = make(chan string, len(pids))
 	}
 
-	// The JVM writes heap dumps and JFR recordings itself, to a path in its own
-	// mount namespace — so we have to agree with it on what /tmp is. Every PID
-	// of a container shares that namespace.
-	targetFs := util.TargetRootFS(j.targetPIDs[0])
-	log.DebugLogLn(fmt.Sprintf("The target filesystem is: %s", targetFs))
+	// The JVM writes heap dumps and JFR recordings itself, into a path in its
+	// own mount namespace, and reads the JFR settings from there too. We reach
+	// that namespace through /proc/<pid>/root (any PID of the container shares
+	// it) and never symlink the agent's /tmp to the target's: the target owns
+	// its /tmp and could plant a symlink that redirects our root-level writes
+	// and reads out of it (CWE-59). Everything target-side goes through
+	// util.*InRoot instead.
+	j.targetFs = util.TargetRootFS(j.targetPIDs[0])
+	log.DebugLogLn(fmt.Sprintf("The target filesystem is: %s", j.targetFs))
 
-	if err := j.removeTmpDir(); err != nil {
+	// Remove results a previous profiling left in the target's /tmp.
+	if err := j.removeOldResults(j.targetFs, config.ProfilingPrefix+string(job.OutputType)); err != nil {
 		return err
 	}
 
-	targetTmpDir := filepath.Join(targetFs, "tmp")
-	// remove previous files from a previous profiling
-	file.RemoveAll(targetTmpDir, config.ProfilingPrefix+string(job.OutputType))
+	return j.stageJfrSettings(j.targetFs)
+}
 
-	if err := j.linkTmpDirToTargetTmpDir(targetTmpDir); err != nil {
-		return err
+// removeOldResults deletes results a previous run left in the target's /tmp,
+// safely: a symlink among them is unlinked, never followed.
+func (j *jcmdManager) removeOldResults(targetFs, pattern string) error {
+	return util.RemoveMatchingInRoot(targetFs, "tmp", pattern)
+}
+
+// stageJfrSettings writes the JFR settings the target JVM reads into the
+// target's own /tmp through the symlink-safe helper, so a symlink the target
+// plants on the path is refused rather than followed out of the target (CWE-59).
+func (j *jcmdManager) stageJfrSettings(targetFs string) error {
+	in, err := os.Open(jfrSettingsImageFilePath)
+	if err != nil {
+		return errors.Wrapf(err, "could not read %s from the image", jfrSettingsImageFilePath)
 	}
-
-	return j.copyJfrSettingsToTmpDir()
-}
-
-func (j *jcmdManager) removeTmpDir() error {
-	return os.RemoveAll(common.TmpDir())
-}
-
-func (j *jcmdManager) linkTmpDirToTargetTmpDir(targetTmpDir string) error {
-	return os.Symlink(targetTmpDir, common.TmpDir())
-}
-
-func (j *jcmdManager) copyJfrSettingsToTmpDir() error {
-	cmd := executil.Command("cp", jfrSettingsImageFilePath, common.TmpDir())
-	return cmd.Run()
+	defer in.Close()
+	return util.WriteFileInRoot(targetFs, jfrSettingsTmpRel, 0o644, in)
 }
 
 func (j *JcmdProfiler) Invoke(job *job.ProfilingJob) (error, time.Duration) {
 	start := time.Now()
 	err := common.ProfilePIDs(j.targetPIDs, j.delay, func(pid string) error {
-		err, _ := j.invoke(job, pid)
+		err, _ := j.invoke(job, pid, j.targetFs)
 		return err
 	})
 	return err, time.Since(start)
 }
 
-func (j *jcmdManager) invoke(job *job.ProfilingJob, pid string) (error, time.Duration) {
+func (j *jcmdManager) invoke(job *job.ProfilingJob, pid, targetFs string) (error, time.Duration) {
 	start := time.Now()
 	var out bytes.Buffer
 	var stderr bytes.Buffer
@@ -167,7 +169,7 @@ func (j *jcmdManager) invoke(job *job.ProfilingJob, pid string) (error, time.Dur
 		return errors.Wrapf(err, "could not launch profiler: %s", stderr.String()), time.Since(start)
 	}
 
-	err = j.handleProfilingResult(job, resultFileName, out, pid)
+	err = j.handleProfilingResult(job, resultFileName, out, pid, targetFs)
 	if err != nil {
 		return err, time.Since(start)
 	}
@@ -175,17 +177,26 @@ func (j *jcmdManager) invoke(job *job.ProfilingJob, pid string) (error, time.Dur
 	return j.publishResult(job.Compressor, resultFileName, job.OutputType, job.HeapDumpSplitInChunkSize), time.Since(start)
 }
 
-func (j *jcmdManager) handleProfilingResult(job *job.ProfilingJob, fileName string, out bytes.Buffer, pid string) error {
+func (j *jcmdManager) handleProfilingResult(job *job.ProfilingJob, fileName string, out bytes.Buffer, pid, targetFs string) error {
 	switch job.OutputType {
 	case api.Jfr:
 		j.handleJcmdRecording(pid, job.Iteration, string(job.OutputType))
+		// The JVM wrote the recording into its own /tmp; copy it back safely.
+		return copyResultFromTarget(targetFs, fileName)
 	case api.ThreadDump, api.HeapHistogram:
-		err := os.WriteFile(fileName, out.Bytes(), 0644)
-		if err != nil {
+		// These come from jcmd's stdout, which the agent captured; it writes the
+		// result into its own /tmp, so no target file is involved.
+		if err := os.WriteFile(fileName, out.Bytes(), 0644); err != nil {
 			return errors.Wrap(err, "could not save dump to file")
 		}
+	case api.HeapDump:
+		// GC.heap_dump made the JVM write the dump into its own /tmp.
+		return copyResultFromTarget(targetFs, fileName)
 	case api.Raw:
 		j.handleJcmdRecording(pid, job.Iteration, string(job.OutputType))
+		if err := copyResultFromTarget(targetFs, fileName); err != nil {
+			return err
+		}
 		rawOutput, err := j.handleJFRFile(pid, fileName, string(job.OutputType))
 		if err != nil {
 			return errors.Wrap(err, "error while converting JFR file to raw output")
@@ -277,6 +288,17 @@ func (j *JcmdProfiler) CleanUp(job *job.ProfilingJob) error {
 	}
 
 	file.RemoveAll(common.TmpDir(), config.ProfilingPrefix+string(job.OutputType))
+
+	// Best-effort removal of what we staged and produced in the target's /tmp,
+	// through the symlink-safe helper; leaving it behind is harmless.
+	if j.targetFs != "" {
+		if err := util.RemoveMatchingInRoot(j.targetFs, "tmp", config.ProfilingPrefix+string(job.OutputType)); err != nil {
+			log.WarningLogLn(fmt.Sprintf("target profile results could not be removed: %s", err))
+		}
+		if err := util.RemoveMatchingInRoot(j.targetFs, "tmp", "jfr-profile.jfc"); err != nil {
+			log.WarningLogLn(fmt.Sprintf("staged jfr settings could not be removed: %s", err))
+		}
+	}
 
 	return nil
 }
