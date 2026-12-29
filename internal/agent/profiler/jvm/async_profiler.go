@@ -225,7 +225,17 @@ func copyResultFromTarget(targetFs, resultFileName string) error {
 	if _, err := io.Copy(dst, src); err != nil {
 		return errors.Wrapf(err, "could not copy the profile to %s", resultFileName)
 	}
-	return dst.Close()
+	if err := dst.Close(); err != nil {
+		return err
+	}
+	// Drop the target's copy now that we hold our own, so a large result (a heap
+	// dump especially) is not stored twice — in the target and in the agent —
+	// until CleanUp runs.
+	_ = src.Close()
+	if err := util.RemoveMatchingInRoot(targetFs, "tmp", filepath.Base(resultFileName)); err != nil {
+		log.WarningLogLn(fmt.Sprintf("could not remove the target's copy of %s: %s", filepath.Base(resultFileName), err))
+	}
+	return nil
 }
 
 func (j *AsyncProfiler) CleanUp(job *job.ProfilingJob) error {

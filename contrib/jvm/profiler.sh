@@ -62,27 +62,23 @@ usage() {
 }
 
 mirror_output() {
-    # Mirror output from temporary file to local terminal
-    if [ "$USE_TMP" = true ]; then
-        if [ -f "$FILE" ]; then
-            cat "$FILE"
-            rm "$FILE"
-        elif [ -f "$ROOT_PREFIX$FILE" ]; then
-            cat "$ROOT_PREFIX$FILE"
-            rm "$ROOT_PREFIX$FILE"
-        fi
+    # Only our own /tmp, never the target's: the target owns its /tmp and can
+    # replace $FILE with a symlink, and we run as root, so cat/rm through
+    # $ROOT_PREFIX$FILE would read or delete an agent file (CWE-59). The agent
+    # reads the real output from the target namespace safely instead, and it
+    # always passes -f, so USE_TMP is false here and this is a no-op in practice.
+    if [ "$USE_TMP" = true ] && [ -f "$FILE" ]; then
+        cat "$FILE"
+        rm "$FILE"
     fi
 }
 
 mirror_log() {
-    # Try to access the log file both directly and through /proc/[pid]/root,
-    # in case the target namespace differs
+    # Same reason as mirror_output: do not cat/rm $ROOT_PREFIX$LOG, a
+    # target-writable path, as root. Only mirror a log in our own /tmp.
     if [ -f "$LOG" ]; then
         cat "$LOG" >&2
         rm "$LOG"
-    elif [ -f "$ROOT_PREFIX$LOG" ]; then
-        cat "$ROOT_PREFIX$LOG" >&2
-        rm "$ROOT_PREFIX$LOG"
     fi
 }
 

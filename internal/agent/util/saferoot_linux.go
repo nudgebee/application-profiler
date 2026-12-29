@@ -1,3 +1,5 @@
+//go:build linux
+
 package util
 
 import (
@@ -24,7 +26,12 @@ import (
 // a symlink anywhere on the path is an error rather than something we follow out
 // of the target. Because each step opens relative to the previous handle rather
 // than re-resolving from "/", a component swapped after we opened its parent
-// cannot redirect us either.
+// cannot redirect us either. O_NOFOLLOW only rejects symlinks, so the leaf is
+// also handled against the two other things a hostile target can plant: a FIFO
+// or device (a blocking open would hang the privileged pod — we open O_NONBLOCK
+// and reject anything that is not a regular file), and an existing file (we
+// create the staged library fresh rather than truncating it in place, so a JVM
+// that still has the old one mapped is not corrupted).
 
 // openRoot opens root as a directory handle. root is expected to be a target's
 // /proc/<pid>/root, itself a magic symlink the kernel resolves to the target's
@@ -78,9 +85,11 @@ func splitClean(rel string) []string {
 }
 
 // WriteFileInRoot writes src to root/rel, creating parent directories, with none
-// of root/rel's components followed through a symlink. The final file is opened
-// O_NOFOLLOW|O_TRUNC, so a symlink left in its place is refused rather than
-// written through.
+// of root/rel's components followed through a symlink. Any existing leaf is
+// unlinked first and the file is then created with O_CREAT|O_EXCL|O_NOFOLLOW, so
+// the write lands on a fresh inode (never truncating a library a target JVM may
+// still have mapped) and a symlink or FIFO a target plants in its place is
+// refused rather than opened.
 func WriteFileInRoot(root, rel string, perm os.FileMode, src io.Reader) error {
 	rootFd, err := openRoot(root)
 	if err != nil {
@@ -95,10 +104,15 @@ func WriteFileInRoot(root, rel string, perm os.FileMode, src io.Reader) error {
 	}
 	defer unix.Close(dirFd)
 
+	// Remove any existing name (regular file, symlink, FIFO or empty dir); unlinkat
+	// removes the name itself and never follows it. A fresh O_EXCL create follows.
+	if err := unix.Unlinkat(dirFd, base, 0); err != nil && !errors.Is(err, unix.ENOENT) {
+		_ = unix.Unlinkat(dirFd, base, unix.AT_REMOVEDIR)
+	}
 	fd, err := unix.Openat(dirFd, base,
-		unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_NOFOLLOW|unix.O_CLOEXEC, uint32(perm.Perm()))
+		unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, uint32(perm.Perm()))
 	if err != nil {
-		return errors.Wrapf(err, "could not create %s in target root (symlink?)", rel)
+		return errors.Wrapf(err, "could not create %s in target root (symlink/fifo/raced?)", rel)
 	}
 	f := os.NewFile(uintptr(fd), rel)
 	defer f.Close()
@@ -124,11 +138,23 @@ func OpenFileInRoot(root, rel string) (*os.File, error) {
 	}
 	defer unix.Close(dirFd)
 
-	fd, err := unix.Openat(dirFd, base, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	// O_NONBLOCK so a FIFO the target planted returns immediately instead of
+	// hanging this root process forever; O_NOFOLLOW so a symlink is refused.
+	fd, err := unix.Openat(dirFd, base, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, errors.Wrapf(err, "could not open %s in target root (symlink?)", rel)
 	}
-	return os.NewFile(uintptr(fd), rel), nil
+	f := os.NewFile(uintptr(fd), rel)
+	var st unix.Stat_t
+	if err := unix.Fstat(int(f.Fd()), &st); err != nil {
+		f.Close()
+		return nil, errors.Wrapf(err, "could not stat %s in target root", rel)
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		f.Close()
+		return nil, errors.Errorf("%s in target root is not a regular file", rel)
+	}
+	return f, nil
 }
 
 // RemoveMatchingInRoot unlinks the entries of root/dir whose name begins with
