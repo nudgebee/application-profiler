@@ -137,7 +137,7 @@ func (f *fakeJcmdManager) handleJcmdRecording(targetPID string, iteration int, o
 	}
 }
 
-func (f *fakeJcmdManager) publishResult(compressor compressor.Type, fileName string, outputType api.OutputType, heapDumpSplitInChunkSize string) error {
+func (f *fakeJcmdManager) publishResult(compressor compressor.Type, fileName string, outputType api.OutputType, heapDumpSplitInChunkSize, targetFs string) error {
 	var err error
 	f.fakeMethods["publishResult"].invokes++
 	if f.fakeMethods["publishResult"].fakeReturnValues != nil && len(f.fakeMethods["publishResult"].fakeReturnValues) > 0 {

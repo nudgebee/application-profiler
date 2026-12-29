@@ -40,6 +40,14 @@ const (
 	asyncProfilerDirRel = "tmp/async-profiler"
 
 	asyncProfilerDelayBetweenJobs = 2 * time.Second
+
+	// maxResultBytes bounds a single result we copy out of the target's /tmp
+	// (flamegraph, jfr, collapsed, raw). These are far smaller in practice; the
+	// cap only stops a hostile target from handing us a huge or sparse file that
+	// would fill the agent's disk. Heap dumps do not use this path — they stream
+	// straight into gzip (publish.DoStreamGzipAndSplit), where sparse/zero data
+	// compresses away.
+	maxResultBytes = 4 << 30 // 4 GiB
 )
 
 // Which build of the library the image ships, as vars so tests can point them
@@ -222,8 +230,13 @@ func copyResultFromTarget(targetFs, resultFileName string) error {
 		return errors.Wrapf(err, "could not create %s", resultFileName)
 	}
 	defer dst.Close()
-	if _, err := io.Copy(dst, src); err != nil {
+	// Bound the copy: a hostile target could present a huge or sparse result.
+	n, err := io.Copy(dst, io.LimitReader(src, maxResultBytes+1))
+	if err != nil {
 		return errors.Wrapf(err, "could not copy the profile to %s", resultFileName)
+	}
+	if n > maxResultBytes {
+		return errors.Errorf("profile from the target exceeds the %d-byte limit", int64(maxResultBytes))
 	}
 	if err := dst.Close(); err != nil {
 		return err

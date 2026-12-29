@@ -354,18 +354,24 @@ func Test_jcmdManager_publishResult(t *testing.T) {
 		c          compressor.Type
 		fileName   string
 		outputType api.OutputType
+		targetFs   string
 	}
 	tests := []struct {
 		name      string
 		given     func() (fields, args)
 		when      func(fields, args) error
-		then      func(t *testing.T, err error)
+		then      func(t *testing.T, err error, a args)
 		afterEach func()
 	}{
 		{
-			name: "should publish heap dump",
+			name: "should stream and publish a heap dump from the target",
 			given: func() (fields, args) {
-				cmd := exec.Command("cp", filepath.Join(testdata.ResultTestDataDir(), "heapdump.hprof"), common.TmpDir())
+				// The dump lives in the target's /tmp; publishResult streams it
+				// straight into gzip+split and never materialises the raw dump in
+				// the agent.
+				targetFs := t.TempDir()
+				_ = os.MkdirAll(filepath.Join(targetFs, "tmp"), 0o777)
+				cmd := exec.Command("cp", filepath.Join(testdata.ResultTestDataDir(), "heapdump.hprof"), filepath.Join(targetFs, "tmp"))
 				_ = cmd.Run()
 				return fields{
 						JcmdProfiler: *NewJcmdProfiler(executil.NewCommander(), publish.NewPublisher()),
@@ -373,15 +379,22 @@ func Test_jcmdManager_publishResult(t *testing.T) {
 						c:          compressor.None,
 						fileName:   filepath.Join(common.TmpDir(), "heapdump.hprof"),
 						outputType: api.HeapDump,
+						targetFs:   targetFs,
 					}
 			},
 			when: func(fields fields, args args) error {
-				return fields.JcmdProfiler.JcmdManager.publishResult(args.c, args.fileName, args.outputType, "10M")
+				return fields.JcmdProfiler.JcmdManager.publishResult(args.c, args.fileName, args.outputType, "10M", args.targetFs)
 			},
-			then: func(t *testing.T, err error) {
+			then: func(t *testing.T, err error, a args) {
 				assert.Nil(t, err)
+				// The raw dump is never written into the agent's /tmp, and the
+				// intermediate .gz is removed once split.
 				assert.False(t, file.Exists(filepath.Join(common.TmpDir(), "heapdump.hprof")))
 				assert.False(t, file.Exists(filepath.Join(common.TmpDir(), "heapdump.hprof.gz")))
+				// The target's copy is removed once streamed.
+				assert.False(t, file.Exists(filepath.Join(a.targetFs, "tmp", "heapdump.hprof")))
+				// At least one gzipped chunk was produced.
+				assert.NotEmpty(t, file.List(filepath.Join(common.TmpDir(), "heapdump.hprof.gz.*")))
 			},
 			afterEach: func() {
 				file.RemoveAll(common.TmpDir(), "heapdump.hprof.gz.*")
@@ -399,24 +412,18 @@ func Test_jcmdManager_publishResult(t *testing.T) {
 					}
 			},
 			when: func(fields fields, args args) error {
-				return fields.JcmdProfiler.JcmdManager.publishResult(args.c, args.fileName, args.outputType, "")
+				return fields.JcmdProfiler.JcmdManager.publishResult(args.c, args.fileName, args.outputType, "", args.targetFs)
 			},
-			then: func(t *testing.T, err error) {
+			then: func(t *testing.T, err error, a args) {
 				assert.Nil(t, err)
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Given
 			fields, args := tt.given()
-
-			// When
 			err := tt.when(fields, args)
-
-			// Then
-			tt.then(t, err)
-
+			tt.then(t, err, args)
 			if tt.afterEach != nil {
 				tt.afterEach()
 			}

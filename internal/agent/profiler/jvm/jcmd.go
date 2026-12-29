@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -75,7 +76,7 @@ type JcmdManager interface {
 	invoke(profilingJob *job.ProfilingJob, pid, targetFs string) (error, time.Duration)
 	handleProfilingResult(job *job.ProfilingJob, fileName string, out bytes.Buffer, targetPID, targetFs string) error
 	handleJcmdRecording(targetPID string, iteration int, outputType string)
-	publishResult(compressor compressor.Type, fileName string, outputType api.OutputType, heapDumpSplitInChunkSize string) error
+	publishResult(compressor compressor.Type, fileName string, outputType api.OutputType, heapDumpSplitInChunkSize, targetFs string) error
 	cleanUp(*job.ProfilingJob, string)
 }
 
@@ -174,7 +175,7 @@ func (j *jcmdManager) invoke(job *job.ProfilingJob, pid, targetFs string) (error
 		return err, time.Since(start)
 	}
 
-	return j.publishResult(job.Compressor, resultFileName, job.OutputType, job.HeapDumpSplitInChunkSize), time.Since(start)
+	return j.publishResult(job.Compressor, resultFileName, job.OutputType, job.HeapDumpSplitInChunkSize, targetFs), time.Since(start)
 }
 
 func (j *jcmdManager) handleProfilingResult(job *job.ProfilingJob, fileName string, out bytes.Buffer, pid, targetFs string) error {
@@ -190,8 +191,9 @@ func (j *jcmdManager) handleProfilingResult(job *job.ProfilingJob, fileName stri
 			return errors.Wrap(err, "could not save dump to file")
 		}
 	case api.HeapDump:
-		// GC.heap_dump made the JVM write the dump into its own /tmp.
-		return copyResultFromTarget(targetFs, fileName)
+		// GC.heap_dump made the JVM write the dump into the target's /tmp;
+		// publishResult streams it straight from there into gzip+split, so we
+		// do not copy the raw dump into the agent here.
 	case api.Raw:
 		j.handleJcmdRecording(pid, job.Iteration, string(job.OutputType))
 		if err := copyResultFromTarget(targetFs, fileName); err != nil {
@@ -272,9 +274,25 @@ func printErrorIfStopped(outputTxt string) {
 	}
 }
 
-func (j *jcmdManager) publishResult(c compressor.Type, fileName string, outputType api.OutputType, heapDumpSplitInChunkSize string) error {
+func (j *jcmdManager) publishResult(c compressor.Type, fileName string, outputType api.OutputType, heapDumpSplitInChunkSize, targetFs string) error {
 	if outputType == api.HeapDump {
-		return j.publisher.DoWithNativeGzipAndSplit(fileName, heapDumpSplitInChunkSize, outputType)
+		// Stream the dump straight from the target's /tmp into gzip+split: the
+		// raw dump never lands in the agent, so a huge or sparse dump cannot
+		// fill the node. OpenFileInRoot refuses a symlink or FIFO the target
+		// planted on the path.
+		src, err := util.OpenFileInRoot(targetFs, filepath.Join("tmp", filepath.Base(fileName)))
+		if err != nil {
+			return errors.Wrap(err, "could not read the heap dump from the target")
+		}
+		defer src.Close()
+		if err := j.publisher.DoStreamGzipAndSplit(src, fileName, heapDumpSplitInChunkSize, outputType); err != nil {
+			return err
+		}
+		_ = src.Close()
+		if err := util.RemoveMatchingInRoot(targetFs, "tmp", filepath.Base(fileName)); err != nil {
+			log.WarningLogLn(fmt.Sprintf("could not remove the target's heap dump: %s", err))
+		}
+		return nil
 	}
 	return j.publisher.Do(c, fileName, outputType)
 }
