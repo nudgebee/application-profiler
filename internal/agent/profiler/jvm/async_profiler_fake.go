@@ -61,7 +61,7 @@ func (f *fakeAsyncProfilerManagerMethod) InvokedTimes() int {
 	return f.invokes
 }
 
-func (f *fakeAsyncProfilerManager) invoke(*job.ProfilingJob, string) (error, time.Duration) {
+func (f *fakeAsyncProfilerManager) invoke(*job.ProfilingJob, string, string) (error, time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var err error
@@ -81,12 +81,12 @@ func (f *fakeAsyncProfilerManager) invoke(*job.ProfilingJob, string) (error, tim
 	return err, duration
 }
 
-func (f *fakeAsyncProfilerManager) removeTmpDir() error {
+func (f *fakeAsyncProfilerManager) removeOldResults(_, _ string) error {
 	var err error
-	f.fakeMethods["removeTmpDir"].invokes++
-	if f.fakeMethods["removeTmpDir"].fakeReturnValues != nil && len(f.fakeMethods["removeTmpDir"].fakeReturnValues) > 0 {
-		f.fakeMethods["removeTmpDir"].indexExecution++
-		arg0 := f.fakeMethods["removeTmpDir"].fakeReturnValues[f.fakeMethods["removeTmpDir"].indexExecution-1].([]interface{})[0]
+	f.fakeMethods["removeOldResults"].invokes++
+	if f.fakeMethods["removeOldResults"].fakeReturnValues != nil && len(f.fakeMethods["removeOldResults"].fakeReturnValues) > 0 {
+		f.fakeMethods["removeOldResults"].indexExecution++
+		arg0 := f.fakeMethods["removeOldResults"].fakeReturnValues[f.fakeMethods["removeOldResults"].indexExecution-1].([]interface{})[0]
 		if arg0 != nil {
 			err = arg0.(error)
 		}
@@ -94,38 +94,12 @@ func (f *fakeAsyncProfilerManager) removeTmpDir() error {
 	return err
 }
 
-func (f *fakeAsyncProfilerManager) linkTmpDirToTargetTmpDir(s string) error {
+func (f *fakeAsyncProfilerManager) stageLibrary(_ string) error {
 	var err error
-	f.fakeMethods["linkTmpDirToTargetTmpDir"].invokes++
-	if f.fakeMethods["linkTmpDirToTargetTmpDir"].fakeReturnValues != nil && len(f.fakeMethods["linkTmpDirToTargetTmpDir"].fakeReturnValues) > 0 {
-		f.fakeMethods["linkTmpDirToTargetTmpDir"].indexExecution++
-		arg0 := f.fakeMethods["linkTmpDirToTargetTmpDir"].fakeReturnValues[f.fakeMethods["linkTmpDirToTargetTmpDir"].indexExecution-1].([]interface{})[0]
-		if arg0 != nil {
-			err = arg0.(error)
-		}
-	}
-	return err
-}
-
-func (f *fakeAsyncProfilerManager) copyProfilerToTmpDir() error {
-	var err error
-	f.fakeMethods["copyProfilerToTmpDir"].invokes++
-	if f.fakeMethods["copyProfilerToTmpDir"].fakeReturnValues != nil && len(f.fakeMethods["copyProfilerToTmpDir"].fakeReturnValues) > 0 {
-		f.fakeMethods["copyProfilerToTmpDir"].indexExecution++
-		arg0 := f.fakeMethods["copyProfilerToTmpDir"].fakeReturnValues[f.fakeMethods["copyProfilerToTmpDir"].indexExecution-1].([]interface{})[0]
-		if arg0 != nil {
-			err = arg0.(error)
-		}
-	}
-	return err
-}
-
-func (f *fakeAsyncProfilerManager) selectProfilerLibrary(s string) error {
-	var err error
-	f.fakeMethods["selectProfilerLibrary"].invokes++
-	if f.fakeMethods["selectProfilerLibrary"].fakeReturnValues != nil && len(f.fakeMethods["selectProfilerLibrary"].fakeReturnValues) > 0 {
-		f.fakeMethods["selectProfilerLibrary"].indexExecution++
-		arg0 := f.fakeMethods["selectProfilerLibrary"].fakeReturnValues[f.fakeMethods["selectProfilerLibrary"].indexExecution-1].([]interface{})[0]
+	f.fakeMethods["stageLibrary"].invokes++
+	if f.fakeMethods["stageLibrary"].fakeReturnValues != nil && len(f.fakeMethods["stageLibrary"].fakeReturnValues) > 0 {
+		f.fakeMethods["stageLibrary"].indexExecution++
+		arg0 := f.fakeMethods["stageLibrary"].fakeReturnValues[f.fakeMethods["stageLibrary"].indexExecution-1].([]interface{})[0]
 		if arg0 != nil {
 			err = arg0.(error)
 		}

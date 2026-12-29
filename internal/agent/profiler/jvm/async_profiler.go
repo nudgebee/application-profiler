@@ -24,14 +24,38 @@ import (
 )
 
 const (
-	asyncProfilerDir = "/tmp/async-profiler"
-	profilerSh       = asyncProfilerDir + "/profiler.sh"
-	// profilerLib is the path profiler.sh hands to the target JVM to dlopen.
-	// The image ships the glibc build under this name and the musl build
-	// beside it; selectProfilerLibrary swaps them when the target is musl.
-	profilerLib                   = asyncProfilerDir + "/build/libasyncProfiler.so"
-	profilerLibMusl               = asyncProfilerDir + "/build/libasyncProfiler-musl.so"
+	// asyncProfilerImageDir holds what we execute, as root in a privileged pod.
+	// It must never move to the target's /tmp: the target could replace the
+	// files and run its own code as root on the node.
+	asyncProfilerImageDir = "/app/async-profiler"
+	profilerSh            = asyncProfilerImageDir + "/profiler.sh"
+
+	// asyncProfilerLibRel is where the library the target JVM dlopens is staged,
+	// relative to the target's own root; asyncProfilerDirRel is the directory to
+	// clean up. profiler.sh hands the JVM the matching absolute path in the
+	// target's namespace (/tmp/async-profiler/build/libasyncProfiler.so). The
+	// staging write goes through util.WriteFileInRoot so a symlink the target
+	// plants on the path cannot redirect root out of the target (CWE-59).
+	asyncProfilerLibRel = "tmp/async-profiler/build/libasyncProfiler.so"
+	asyncProfilerDirRel = "tmp/async-profiler"
+
 	asyncProfilerDelayBetweenJobs = 2 * time.Second
+
+	// maxResultBytes bounds a single result we copy out of the target's /tmp
+	// (flamegraph, jfr, collapsed, raw). These are far smaller in practice; the
+	// cap only stops a hostile target from handing us a huge or sparse file that
+	// would fill the agent's disk. Heap dumps do not use this path — they stream
+	// straight into gzip (publish.DoStreamGzipAndSplit), where sparse/zero data
+	// compresses away.
+	maxResultBytes = 4 << 30 // 4 GiB
+)
+
+// Which build of the library the image ships, as vars so tests can point them
+// at fixtures. The glibc build is the default name; the musl build is swapped
+// in for a musl target.
+var (
+	profilerImageLib     = asyncProfilerImageDir + "/build/libasyncProfiler.so"
+	profilerImageLibMusl = asyncProfilerImageDir + "/build/libasyncProfiler-musl.so"
 )
 
 var asyncProfilerCommand = func(commander executil.Commander, job *job.ProfilingJob, pid string, fileName string) *exec.Cmd {
@@ -52,16 +76,15 @@ var asyncProfilerStopCommand = func(commander executil.Commander, job *job.Profi
 
 type AsyncProfiler struct {
 	targetPIDs []string
+	targetFs   string
 	delay      time.Duration
 	AsyncProfilerManager
 }
 
 type AsyncProfilerManager interface {
-	removeTmpDir() error
-	linkTmpDirToTargetTmpDir(string) error
-	copyProfilerToTmpDir() error
-	selectProfilerLibrary(string) error
-	invoke(*job.ProfilingJob, string) (error, time.Duration)
+	removeOldResults(targetFs, pattern string) error
+	stageLibrary(targetFs string) error
+	invoke(profilingJob *job.ProfilingJob, pid, targetFs string) (error, time.Duration)
 	cleanUp(*job.ProfilingJob, string)
 }
 
@@ -95,31 +118,21 @@ func (j *AsyncProfiler) SetUp(job *job.ProfilingJob) error {
 	}
 
 	// Every PID of a container shares its mount namespace, so any of them
-	// resolves the same filesystem.
-	targetFs := util.TargetRootFS(j.targetPIDs[0])
-	log.DebugLogLn(fmt.Sprintf("The target filesystem is: %s", targetFs))
+	// resolves the same filesystem. We do NOT symlink the agent's /tmp to the
+	// target's: the target owns its /tmp and could plant a symlink that
+	// redirects our root-level writes and reads out of the target (CWE-59).
+	// Everything target-side goes through util.*InRoot instead.
+	j.targetFs = util.TargetRootFS(j.targetPIDs[0])
+	log.DebugLogLn(fmt.Sprintf("The target filesystem is: %s", j.targetFs))
 
-	if err := j.removeTmpDir(); err != nil {
+	// Remove results a previous profiling left in the target's /tmp.
+	if err := j.removeOldResults(j.targetFs, config.ProfilingPrefix+string(job.OutputType)); err != nil {
 		return err
 	}
 
-	targetTmpDir := filepath.Join(targetFs, "tmp")
-	// remove previous files from a previous profiling
-	file.RemoveAll(targetTmpDir, config.ProfilingPrefix+string(job.OutputType))
-
-	if err := j.linkTmpDirToTargetTmpDir(targetTmpDir); err != nil {
-		return err
-	}
-
-	if err := j.copyProfilerToTmpDir(); err != nil {
-		return err
-	}
-
-	// The staged files stay owned by root on purpose, also for a non-root
-	// target: we run profiler.sh and jattach from that directory as root, so
-	// the target must not be able to replace them. It only has to read the
-	// library, which is world-readable, and it writes its output to /tmp.
-	return j.selectProfilerLibrary(targetFs)
+	// Stage the one library the target JVM will dlopen; profiler.sh and jattach
+	// run from the image, which the target cannot write.
+	return j.stageLibrary(j.targetFs)
 }
 
 // targetUsesMusl reports whether the target container's root filesystem is
@@ -138,51 +151,49 @@ func targetUsesMusl(targetFs string) bool {
 	return false
 }
 
-func (j *asyncProfilerManager) removeTmpDir() error {
-	return os.RemoveAll(common.TmpDir())
+// removeOldResults deletes results a previous run left in the target's /tmp,
+// safely: a symlink among them is unlinked, never followed.
+func (j *asyncProfilerManager) removeOldResults(targetFs, pattern string) error {
+	return util.RemoveMatchingInRoot(targetFs, "tmp", pattern)
 }
 
-func (j *asyncProfilerManager) linkTmpDirToTargetTmpDir(targetTmpDir string) error {
-	return os.Symlink(targetTmpDir, common.TmpDir())
-}
-
-// copyProfilerToTmpDir replaces the files instead of writing over them. A JVM
-// profiled before still has libasyncProfiler.so mapped, and writing another build
-// into that file crashes it.
-func (j *asyncProfilerManager) copyProfilerToTmpDir() error {
-	cmd := j.commander.Command("cp", "-r", "--remove-destination", "/app/async-profiler", common.TmpDir())
-	return cmd.Run()
-}
-
-// selectProfilerLibrary points libasyncProfiler.so at the build matching the
-// target's libc. The library is dlopen'd by the target JVM rather than by us,
-// so a mismatch fails the attach with "libc.musl-x86_64.so.1: cannot open
-// shared object file" — and the profile comes back empty with no clue why.
-// The image ships the glibc build under the default name, so only musl
-// targets need the swap.
-func (j *asyncProfilerManager) selectProfilerLibrary(targetFs string) error {
-	if !targetUsesMusl(targetFs) {
-		return nil
+// stageLibrary writes the library the target JVM dlopens into the target's own
+// /tmp through util.WriteFileInRoot, so a symlink the target plants on the
+// staging path is refused rather than followed out of the target (CWE-59). It
+// replaces any existing file rather than writing over it: a JVM profiled before
+// still has the old libasyncProfiler.so mapped, and writing into that file
+// would crash it (WriteFileInRoot opens the destination with O_TRUNC on a fresh
+// handle, not in place).
+func (j *asyncProfilerManager) stageLibrary(targetFs string) error {
+	src := profilerImageLib
+	if targetUsesMusl(targetFs) {
+		log.DebugLogLn("The target is musl-based; staging the musl build of libasyncProfiler.so")
+		src = profilerImageLibMusl
 	}
-	log.DebugLogLn("The target is musl-based; using the musl build of libasyncProfiler.so")
-	cmd := j.commander.Command("cp", "--remove-destination", profilerLibMusl, profilerLib)
-	return cmd.Run()
+	in, err := os.Open(src)
+	if err != nil {
+		return errors.Wrapf(err, "could not read %s from the image", src)
+	}
+	defer in.Close()
+	return util.WriteFileInRoot(targetFs, asyncProfilerLibRel, 0o755, in)
 }
 
 func (j *AsyncProfiler) Invoke(job *job.ProfilingJob) (error, time.Duration) {
 	start := time.Now()
 	err := common.ProfilePIDs(j.targetPIDs, j.delay, func(pid string) error {
-		err, _ := j.invoke(job, pid)
+		err, _ := j.invoke(job, pid, j.targetFs)
 		return err
 	})
 	return err, time.Since(start)
 }
 
-func (j *asyncProfilerManager) invoke(job *job.ProfilingJob, pid string) (error, time.Duration) {
+func (j *asyncProfilerManager) invoke(job *job.ProfilingJob, pid, targetFs string) (error, time.Duration) {
 	start := time.Now()
 	var out bytes.Buffer
 	var stderr bytes.Buffer
 
+	// The JVM writes the profile to this path inside its own /tmp (the -f path,
+	// interpreted in the target's namespace).
 	resultFileName := common.GetResultFile(common.TmpDir(), job.Tool, job.OutputType, pid, job.Iteration)
 	cmd := asyncProfilerCommand(j.commander, job, pid, resultFileName)
 	cmd.Stdout = &out
@@ -194,7 +205,50 @@ func (j *asyncProfilerManager) invoke(job *job.ProfilingJob, pid string) (error,
 	}
 	log.DebugLogLn(out.String())
 
+	// Read the result back from the target's /tmp and copy it into the agent's
+	// own /tmp before publishing. OpenFileInRoot refuses to follow a symlink the
+	// target may have planted on the result path, so root never reads a file
+	// outside the target (CWE-59).
+	if err := copyResultFromTarget(targetFs, resultFileName); err != nil {
+		return err, time.Since(start)
+	}
+
 	return j.publisher.Do(job.Compressor, resultFileName, job.OutputType), time.Since(start)
+}
+
+// copyResultFromTarget copies target:/tmp/<base> to the agent's own
+// resultFileName (same base, in the agent's private /tmp), reading the target
+// side through the symlink-safe helper.
+func copyResultFromTarget(targetFs, resultFileName string) error {
+	src, err := util.OpenFileInRoot(targetFs, filepath.Join("tmp", filepath.Base(resultFileName)))
+	if err != nil {
+		return errors.Wrap(err, "could not read the profile from the target")
+	}
+	defer src.Close()
+	dst, err := os.Create(resultFileName)
+	if err != nil {
+		return errors.Wrapf(err, "could not create %s", resultFileName)
+	}
+	defer dst.Close()
+	// Bound the copy: a hostile target could present a huge or sparse result.
+	n, err := io.Copy(dst, io.LimitReader(src, maxResultBytes+1))
+	if err != nil {
+		return errors.Wrapf(err, "could not copy the profile to %s", resultFileName)
+	}
+	if n > maxResultBytes {
+		return errors.Errorf("profile from the target exceeds the %d-byte limit", int64(maxResultBytes))
+	}
+	if err := dst.Close(); err != nil {
+		return err
+	}
+	// Drop the target's copy now that we hold our own, so a large result (a heap
+	// dump especially) is not stored twice — in the target and in the agent —
+	// until CleanUp runs.
+	_ = src.Close()
+	if err := util.RemoveMatchingInRoot(targetFs, "tmp", filepath.Base(resultFileName)); err != nil {
+		log.WarningLogLn(fmt.Sprintf("could not remove the target's copy of %s: %s", filepath.Base(resultFileName), err))
+	}
+	return nil
 }
 
 func (j *AsyncProfiler) CleanUp(job *job.ProfilingJob) error {
@@ -202,11 +256,20 @@ func (j *AsyncProfiler) CleanUp(job *job.ProfilingJob) error {
 		j.cleanUp(job, pid)
 	}
 
-	err := os.RemoveAll(asyncProfilerDir)
-	if err != nil {
-		log.WarningLogLn(fmt.Sprintf("async-profiler folder could not be removed: %s", err))
-	}
+	// Agent-local copies of the published results.
 	file.RemoveAll(common.TmpDir(), config.ProfilingPrefix+string(job.OutputType))
+
+	// Best-effort removal of what we staged and produced in the target's /tmp,
+	// through the symlink-safe helpers. Leaving these behind is harmless (they
+	// sit in the target's own /tmp), so failures are only logged.
+	if j.targetFs != "" {
+		if err := util.RemoveMatchingInRoot(j.targetFs, "tmp", config.ProfilingPrefix+string(job.OutputType)); err != nil {
+			log.WarningLogLn(fmt.Sprintf("target profile results could not be removed: %s", err))
+		}
+		if err := util.RemoveMatchingInRoot(j.targetFs, asyncProfilerDirRel+"/build", "libasyncProfiler"); err != nil {
+			log.WarningLogLn(fmt.Sprintf("staged library could not be removed: %s", err))
+		}
+	}
 
 	return nil
 }

@@ -2,6 +2,7 @@ package publish
 
 import (
 	"bytes"
+	"io"
 
 	"os"
 	"time"
@@ -21,6 +22,9 @@ type Publisher interface {
 	Do(compressorType compressor.Type, file string, eventType api.OutputType) error
 	// DoWithNativeGzipAndSplit compress the file with gzip and split the result file in chunks
 	DoWithNativeGzipAndSplit(file, chunkSize string, eventType api.OutputType) error
+	// DoStreamGzipAndSplit gzips src straight into <file>.gz and splits it into
+	// chunks, without the caller first materialising the raw input on disk.
+	DoStreamGzipAndSplit(src io.Reader, file, chunkSize string, eventType api.OutputType) error
 }
 
 type publisher struct {
@@ -140,6 +144,71 @@ func (p publisher) DoWithNativeGzipAndSplit(file, chunkSize string, eventType ap
 	)
 }
 
+// DoStreamGzipAndSplit gzips src straight into <file>.gz and splits that into
+// chunks. The raw input is never written to the agent's disk, so a huge or
+// sparse result the target produced (a heap dump especially) cannot fill the
+// node — a sparse/zero file compresses to almost nothing, and nothing
+// uncompressed is stored.
+func (p publisher) DoStreamGzipAndSplit(src io.Reader, file, chunkSize string, eventType api.OutputType) error {
+	if stringUtils.IsBlank(chunkSize) {
+		return errors.Errorf("chunk size is mandatory")
+	}
+	gzFile := file + ".gz"
+	out, err := os.Create(gzFile)
+	if err != nil {
+		return errors.Wrapf(err, "could not create %s", gzFile)
+	}
+	var stderr bytes.Buffer
+	cmd := exec.Command("gzip", "-3", "-c")
+	cmd.Stdin = src
+	cmd.Stdout = out
+	cmd.Stderr = &stderr
+	runErr := cmd.Run()
+	if closeErr := out.Close(); runErr == nil {
+		runErr = closeErr
+	}
+	if runErr != nil {
+		_ = fileutils.Remove(gzFile)
+		return errors.Wrapf(runErr, "gzip failed while streaming %s; detail: %s", gzFile, stderr.String())
+	}
+
+	// split the gzipped stream into chunks
+	var out2, stderr2 bytes.Buffer
+	cmd = exec.Command("split", "-b", chunkSize, gzFile, gzFile+".")
+	cmd.Stdout = &out2
+	cmd.Stderr = &stderr2
+	if err := cmd.Run(); err != nil {
+		return errors.Wrapf(err, "split failed on file %s; detail: %s", gzFile, stderr2.String())
+	}
+
+	fileSizeInBytes := fileutils.Size(gzFile)
+	_ = fileutils.Remove(gzFile)
+
+	chunkFiles := fileutils.List(gzFile + ".*")
+	chunkFilesData := make([]api.ChunkData, 0, len(chunkFiles))
+	for _, chunkFile := range chunkFiles {
+		chunkFilesData = append(
+			chunkFilesData,
+			api.ChunkData{
+				File:            chunkFile,
+				FileSizeInBytes: fileutils.Size(chunkFile),
+				Checksum:        fileutils.Checksum(chunkFile),
+			})
+	}
+
+	return log.EventLn(
+		api.Result,
+		api.ResultData{
+			Time:            time.Now(),
+			ResultType:      eventType,
+			File:            gzFile,
+			FileSizeInBytes: fileSizeInBytes,
+			CompressorType:  compressor.Gzip,
+			Chunks:          chunkFilesData,
+		},
+	)
+}
+
 // Do compress the file and publishes the result
 func Do(compressorType compressor.Type, file string, eventType api.OutputType) error {
 	return newPublisher.Do(compressorType, file, eventType)
@@ -148,4 +217,9 @@ func Do(compressorType compressor.Type, file string, eventType api.OutputType) e
 // DoWithNativeGzipAndSplit compress the file with gzip and split the result file in chunks
 func DoWithNativeGzipAndSplit(file, chunkSize string, eventType api.OutputType) error {
 	return newPublisher.DoWithNativeGzipAndSplit(file, chunkSize, eventType)
+}
+
+// DoStreamGzipAndSplit gzips src into <file>.gz and splits it into chunks
+func DoStreamGzipAndSplit(src io.Reader, file, chunkSize string, eventType api.OutputType) error {
+	return newPublisher.DoStreamGzipAndSplit(src, file, chunkSize, eventType)
 }

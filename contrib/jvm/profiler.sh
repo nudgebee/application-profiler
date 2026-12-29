@@ -62,27 +62,23 @@ usage() {
 }
 
 mirror_output() {
-    # Mirror output from temporary file to local terminal
-    if [ "$USE_TMP" = true ]; then
-        if [ -f "$FILE" ]; then
-            cat "$FILE"
-            rm "$FILE"
-        elif [ -f "$ROOT_PREFIX$FILE" ]; then
-            cat "$ROOT_PREFIX$FILE"
-            rm "$ROOT_PREFIX$FILE"
-        fi
+    # Only our own /tmp, never the target's: the target owns its /tmp and can
+    # replace $FILE with a symlink, and we run as root, so cat/rm through
+    # $ROOT_PREFIX$FILE would read or delete an agent file (CWE-59). The agent
+    # reads the real output from the target namespace safely instead, and it
+    # always passes -f, so USE_TMP is false here and this is a no-op in practice.
+    if [ "$USE_TMP" = true ] && [ -f "$FILE" ]; then
+        cat "$FILE"
+        rm "$FILE"
     fi
 }
 
 mirror_log() {
-    # Try to access the log file both directly and through /proc/[pid]/root,
-    # in case the target namespace differs
+    # Same reason as mirror_output: do not cat/rm $ROOT_PREFIX$LOG, a
+    # target-writable path, as root. Only mirror a log in our own /tmp.
     if [ -f "$LOG" ]; then
         cat "$LOG" >&2
         rm "$LOG"
-    elif [ -f "$ROOT_PREFIX$LOG" ]; then
-        cat "$ROOT_PREFIX$LOG" >&2
-        rm "$ROOT_PREFIX$LOG"
     fi
 }
 
@@ -110,11 +106,9 @@ jattach() {
     if [ $RET -ne 0 ]; then
         if [ $RET -eq 255 ]; then
             echo "Failed to inject profiler into $PID"
-            if [ "$UNAME_S" = "Darwin" ]; then
-                otool -L "$PROFILER"
-            else
-                LD_PRELOAD="$PROFILER" /bin/true
-            fi
+            # Upstream loads "$PROFILER" into /bin/true here to show why it failed.
+            # That file is in the target's /tmp, and this script runs as root, so
+            # the target could run its own code as root.
         fi
 
         mirror_log
@@ -126,12 +120,14 @@ jattach() {
     set -e
 }
 
-SCRIPT_DIR="/tmp/async-profiler"
+# Run only the image's own files. The target can write to its /tmp.
+SCRIPT_DIR="/app/async-profiler"
 JATTACH=$SCRIPT_DIR/build/jattach
 FDTRANSFER=$SCRIPT_DIR/build/fdtransfer
 USE_FDTRANSFER="false"
 FDTRANSFER_PATH=""
-PROFILER=$SCRIPT_DIR/build/libasyncProfiler.so
+# The target JVM loads this one, so it has to be in the target's /tmp.
+PROFILER=/tmp/async-profiler/build/libasyncProfiler.so
 ACTION="collect"
 DURATION="60"
 FILE=""

@@ -1,6 +1,8 @@
 package publish
 
 import (
+	"io"
+
 	"github.com/nudgebee/application-profiler/api"
 	"github.com/nudgebee/application-profiler/pkg/util/compressor"
 )
@@ -81,6 +83,18 @@ func (f *Fake) DoWithNativeGzipAndSplit(string, string, api.OutputType) error {
 		f.fakeMethods["DoWithNativeGzipAndSplit"].indexExecution++
 		if f.fakeMethods["DoWithNativeGzipAndSplit"].fakeReturnValues[f.fakeMethods["DoWithNativeGzipAndSplit"].indexExecution-1].([]interface{})[0] != nil {
 			return f.fakeMethods["DoWithNativeGzipAndSplit"].fakeReturnValues[f.fakeMethods["DoWithNativeGzipAndSplit"].indexExecution-1].([]interface{})[0].(error)
+		}
+	}
+	return nil
+}
+
+// DoStreamGzipAndSplit is a fake implementation of the Publisher interface
+func (f *Fake) DoStreamGzipAndSplit(io.Reader, string, string, api.OutputType) error {
+	f.fakeMethods["DoStreamGzipAndSplit"].invokes++
+	if f.fakeMethods["DoStreamGzipAndSplit"].fakeReturnValues != nil && len(f.fakeMethods["DoStreamGzipAndSplit"].fakeReturnValues) > 0 {
+		f.fakeMethods["DoStreamGzipAndSplit"].indexExecution++
+		if f.fakeMethods["DoStreamGzipAndSplit"].fakeReturnValues[f.fakeMethods["DoStreamGzipAndSplit"].indexExecution-1].([]interface{})[0] != nil {
+			return f.fakeMethods["DoStreamGzipAndSplit"].fakeReturnValues[f.fakeMethods["DoStreamGzipAndSplit"].indexExecution-1].([]interface{})[0].(error)
 		}
 	}
 	return nil
