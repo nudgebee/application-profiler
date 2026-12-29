@@ -53,5 +53,5 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
 
 Tag pushes and GitHub Release creation require a maintainer with push access to the
 repository. Automated and CI sessions (including Claude Code cloud sessions) cannot
-push tags or create releases, so the final two steps above are always done by a
-maintainer.
+push tags or create releases, so steps 3 and 4 above (the tag push and release
+creation) are always done by a maintainer.
