@@ -101,7 +101,7 @@ func TestAsyncProfiler_SetUp(t *testing.T) {
 			},
 		},
 		{
-			name: "should fail when getting target filesystem fail",
+			name: "should fail when the container runtime is unknown",
 			given: func() (fields, args) {
 				asyncProfilerManager := newFakeAsyncProfilerManager()
 				asyncProfilerManager.On("removeTmpDir").Return(nil)
@@ -118,7 +118,6 @@ func TestAsyncProfiler_SetUp(t *testing.T) {
 							Duration:         0,
 							ContainerRuntime: "other",
 							ContainerID:      "ContainerID",
-							PID:              "PID_ContainerID",
 						},
 					}
 			},
@@ -197,6 +196,8 @@ func TestAsyncProfiler_SetUp(t *testing.T) {
 				asyncProfilerManager := newFakeAsyncProfilerManager()
 				asyncProfilerManager.On("removeTmpDir").Return(nil)
 				asyncProfilerManager.On("linkTmpDirToTargetTmpDir").Return(nil)
+				// PIDs are resolved first now — the target's mount namespace is
+				// reached through one of them, so nothing can be staged before.
 
 				return fields{
 						AsyncProfiler: &AsyncProfiler{
@@ -215,8 +216,8 @@ func TestAsyncProfiler_SetUp(t *testing.T) {
 			},
 			then: func(t *testing.T, err error, fields fields) {
 				assert.NotNil(t, err)
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("removeTmpDir").InvokedTimes())
-				assert.Equal(t, 1, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
+				assert.Equal(t, 0, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("removeTmpDir").InvokedTimes())
+				assert.Equal(t, 0, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("linkTmpDirToTargetTmpDir").InvokedTimes())
 				assert.Equal(t, 0, fields.AsyncProfiler.AsyncProfilerManager.(FakeAsyncProfilerManager).On("copyProfilerToTmpDir").InvokedTimes())
 			},
 		},

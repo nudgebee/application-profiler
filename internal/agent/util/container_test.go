@@ -303,6 +303,31 @@ func TestGetCandidatePIDs(t *testing.T) {
 			},
 			containedErrMsg: "ps command failed with error:",
 		},
+		{
+			// Callers take the first PID to reach the target, so an empty list
+			// must never come back as a success.
+			name: "pgrep matches no process",
+			job: job.ProfilingJob{
+				ContainerRuntime: api.Containerd,
+				ContainerID:      "12334_CONTAINERD",
+				Pgrep:            "no-such-process",
+			},
+			mockFunc: func() {
+				runtime = func(runtime api.ContainerRuntime) (Container, error) {
+					return fake.NewRuntimeFake(), nil
+				}
+				childPIDGetterInstance = &childPIDGetterMock{
+					interation: 0,
+					results:    []string{"PID_12334_CONTAINERD\nPID_12335_CONTAINERD"},
+				}
+				commander = executil.NewFakeCommander()
+				commander.(executil.FakeCommander).
+					On("Command").
+					Return(exec.Command("echo", "PID_12334_CONTAINERD")).
+					Return(exec.Command("echo", "PID_12335_CONTAINERD"))
+			},
+			containedErrMsg: "matches pgrep",
+		},
 	}
 
 	// preserve the original function
@@ -312,6 +337,9 @@ func TestGetCandidatePIDs(t *testing.T) {
 			tt.mockFunc()
 			pids, err := GetCandidatePIDs(&tt.job)
 
+			if tt.containedErrMsg != "" {
+				assert.Error(t, err)
+			}
 			if err != nil {
 				assert.Contains(t, err.Error(), tt.containedErrMsg)
 				assert.Nil(t, pids)

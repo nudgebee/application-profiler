@@ -3,6 +3,7 @@ package util
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -60,7 +61,26 @@ var runtime = func(r api.ContainerRuntime) (Container, error) {
 
 var commander = exec.NewCommander()
 
-// ContainerFileSystem returns the root path of the container filesystem
+// TargetRootFS returns the path through which we can reach the target's
+// filesystem *as the target itself sees it*: /proc/<pid>/root resolves the
+// process's whole mount namespace, volumes included.
+//
+// Prefer this over ContainerFileSystem for anything the target has to read or
+// write. The two agree only when nothing is mounted over the container's root;
+// a pod with readOnlyRootFilesystem: true and an emptyDir at /tmp is the common
+// counter-example, and there a file written through the runtime's overlay
+// directory never becomes visible inside the container.
+func TargetRootFS(pid string) string {
+	return filepath.Join("/proc", pid, "root")
+}
+
+// ContainerFileSystem returns the container runtime's own root path for the
+// container — the overlay directory.
+//
+// NOTE: this is NOT what the container sees. Any path mounted over
+// (an emptyDir at /tmp, a PVC, a projected secret) resolves differently inside
+// the container's mount namespace, so reads and writes through here are
+// invisible to the process. Use TargetRootFS for anything the target touches.
 func ContainerFileSystem(r api.ContainerRuntime, containerID string, containerRuntimePath string) (string, error) {
 	if r == "" || containerID == "" {
 		return "", errors.New(ContainerRuntimeAndContainerIdMandatoryText)
@@ -155,6 +175,9 @@ func GetCandidatePIDs(job *job.ProfilingJob) ([]string, error) {
 	err = filterPIDsToProfile(&pidsToProfile, job.Pgrep)
 	if err != nil {
 		return nil, err
+	}
+	if len(pidsToProfile) == 0 {
+		return nil, errors.Errorf("no process of container ID: %s matches pgrep: %s", job.ContainerID, job.Pgrep)
 	}
 
 	// If more than one PID is detected, a notice is shown

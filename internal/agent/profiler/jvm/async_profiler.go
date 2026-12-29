@@ -81,26 +81,8 @@ func NewAsyncProfiler(commander executil.Commander, publisher publish.Publisher)
 }
 
 func (j *AsyncProfiler) SetUp(job *job.ProfilingJob) error {
-	targetFs, err := util.ContainerFileSystem(job.ContainerRuntime, job.ContainerID, job.ContainerRuntimePath)
-	if err != nil {
-		return err
-	}
-	log.DebugLogLn(fmt.Sprintf("The target filesystem is: %s", targetFs))
-
-	err = j.removeTmpDir()
-	if err != nil {
-		return err
-	}
-
-	targetTmpDir := filepath.Join(targetFs, "tmp")
-	// remove previous files from a previous profiling
-	file.RemoveAll(targetTmpDir, config.ProfilingPrefix+string(job.OutputType))
-
-	err = j.linkTmpDirToTargetTmpDir(targetTmpDir)
-	if err != nil {
-		return err
-	}
-
+	// PIDs first: everything below is staged through the target's own mount
+	// namespace, which we can only reach via one of its PIDs.
 	if stringUtils.IsNotBlank(job.PID) {
 		j.targetPIDs = []string{job.PID}
 	} else {
@@ -112,10 +94,31 @@ func (j *AsyncProfiler) SetUp(job *job.ProfilingJob) error {
 		j.targetPIDs = pids
 	}
 
+	// Every PID of a container shares its mount namespace, so any of them
+	// resolves the same filesystem.
+	targetFs := util.TargetRootFS(j.targetPIDs[0])
+	log.DebugLogLn(fmt.Sprintf("The target filesystem is: %s", targetFs))
+
+	if err := j.removeTmpDir(); err != nil {
+		return err
+	}
+
+	targetTmpDir := filepath.Join(targetFs, "tmp")
+	// remove previous files from a previous profiling
+	file.RemoveAll(targetTmpDir, config.ProfilingPrefix+string(job.OutputType))
+
+	if err := j.linkTmpDirToTargetTmpDir(targetTmpDir); err != nil {
+		return err
+	}
+
 	if err := j.copyProfilerToTmpDir(); err != nil {
 		return err
 	}
 
+	// The staged files stay owned by root on purpose, also for a non-root
+	// target: we run profiler.sh and jattach from that directory as root, so
+	// the target must not be able to replace them. It only has to read the
+	// library, which is world-readable, and it writes its output to /tmp.
 	return j.selectProfilerLibrary(targetFs)
 }
 
