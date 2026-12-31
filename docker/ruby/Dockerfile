@@ -11,7 +11,7 @@ FROM registry.access.redhat.com/ubi9/ubi AS rbspybuild
 RUN dnf install -y cargo gcc git-core
 WORKDIR /
 RUN git clone --depth 1 https://github.com/brendangregg/FlameGraph \
-    && git clone --depth 1 --branch v0.27.0 https://github.com/rbspy/rbspy
+    && git clone --depth 1 --branch v0.57.0 https://github.com/rbspy/rbspy
 WORKDIR /rbspy
 # rbspy's cargo config names a cross compiler, aarch64-linux-gnu-gcc, as the arm64
 # linker. UBI has no such command, and this stage builds natively, so use gcc.
