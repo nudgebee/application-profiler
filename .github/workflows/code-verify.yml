@@ -87,6 +87,19 @@ jobs:
       - name: Take a CPU profile of real Python targets
         run: test/e2e/python-pyspy.sh application-profiler-python:e2e
 
+  # rbspy refuses any Ruby version it was not released with, so an image with an
+  # old rbspy builds and passes the unit tests, then fails on current Ruby apps.
+  ruby-rbspy-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the ruby profiler image
+        run: docker build -f docker/ruby/Dockerfile -t application-profiler-ruby:e2e .
+
+      - name: Take a CPU profile of real Ruby targets
+        run: test/e2e/ruby-rbspy.sh application-profiler-ruby:e2e
+
   # The pprof profiler reads the cause of a failed scrape from wget's stderr,
   # which unit tests can only fake. Scrape real Go servers with the image's
   # own wget instead.

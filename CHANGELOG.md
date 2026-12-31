@@ -11,6 +11,11 @@ release is cut.
 
 ## [Unreleased]
 
+### Fixed
+- **ruby:** rbspy 0.57.0 (was 0.27.0) so CPU profiles work on Ruby 3.1.7,
+  3.2.7 to 3.2.11, 3.3.7 to 3.3.14, 3.4, 4.0 and 4.1.0. The old rbspy refused
+  them. (#195)
+
 ## [0.2.0] - 2026-12-29
 
 Second feature release since 0.1.2. Every image now runs on Red Hat UBI 9, arm64
